@@ -1,0 +1,58 @@
+[package]
+name = "objectx"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+description = "Async object storage adapter with three explicit backends: Aliyun OSS, AWS S3, and MinIO"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/bytechainx/objectx"
+homepage = "https://github.com/bytechainx/objectx"
+documentation = "https://github.com/bytechainx/objectx#readme"
+readme = "README.md"
+keywords = ["object-storage", "oss", "s3", "minio", "async"]
+categories = ["network-programming", "filesystem"]
+include = [
+    "src/**/*",
+    "tests/**/*",
+    "examples/**/*",
+    "benches/**/*",
+    "docs/**/*",
+    "README.md",
+    "CHANGELOG.md",
+    "CONTEXT.md",
+    "CONTRIBUTING.md",
+    "LICENSE-*",
+    "Cargo.toml",
+]
+
+[dependencies]
+base64 = "0.22"
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+futures-core = "0.3"
+futures-util = "0.3"
+hmac = "0.12"
+percent-encoding = "2"
+quick-xml = "0.41"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+sha2 = "0.10"
+hex = "0.4"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "time", "io-util"] }
+toml = "0.8"
+tracing = "0.1"
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[[bench]]
+name = "hot_path_s3"
+harness = false
+
+[[bench]]
+name = "hot_path_oss"
+harness = false
