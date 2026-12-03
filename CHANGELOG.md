@@ -9,6 +9,11 @@
 
 ## [Unreleased]
 
+### 变更
+
+- `Cargo.toml` 补 `[package.metadata.bytechainx]`（`module_id` / `owner` / `role` /
+  `semantic_contract`），对齐工作区 COLA ontology 登记要求（特性 008 `CAO-001`）。
+
 ## [0.1.0] - 2026-12-03
 
 ### 新增
