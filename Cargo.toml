@@ -25,6 +25,12 @@ include = [
     "Cargo.toml",
 ]
 
+[package.metadata.bytechainx]
+module_id = "objectx"
+owner = "bytechainx"
+role = "adapter"
+semantic_contract = "docs/标准.md"
+
 [dependencies]
 base64 = "0.22"
 bytes = "1"
