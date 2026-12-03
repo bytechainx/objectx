@@ -4,7 +4,7 @@
     clippy::panic,
     clippy::unreachable
 )]
-//! TDD 行为契约（特性 002）：objectx 单 crate 三后端（oss / s3 / minio），合并自 oss_tdd_contracts.rs 与 s3_tdd_contracts.rs。
+//! TDD 行为契约（特性 002）：objectx 单 crate 三后端（oss / s3 / minio），合并自 oss_tdd_contracts.rs 与 s3_tdd_contracts.rs，minio 探针见 mod minio。
 //!
 //! // TDD-PROBE: OssConfig::from_env | 变异：必填环境变量缺失时回落到默认值 | 红=from_env_fails_closed_on_missing_credentials | 绿=from_env_fails_closed_on_missing_credentials
 //! // TDD-PROBE: OssConfig::from_toml | 变异：TOML 中的 access_key_secret 被接受 | 红=from_toml_rejects_credentials | 绿=from_toml_rejects_credentials
@@ -28,6 +28,11 @@
 //! // TDD-PROBE: ObjectKey::new | 变异：接受 `..` 路径片段 | 红=object_key_rejects_traversal | 绿=object_key_rejects_traversal
 //! // TDD-PROBE: presign_get | 变异：有效期不再收敛到上限 | 红=presign_get_signs_and_clamps_expiry | 绿=presign_get_signs_and_clamps_expiry
 //! // TDD-PROBE: S3Error::is_retryable | 变异：瞬时错误码不再优先于状态码 | 红=error_is_retryable_matrix | 绿=error_is_retryable_matrix
+//! // TDD-PROBE: MinioConfig::from_env | 变异：缺失必填凭据时回落默认值放行 | 红=minio_from_env_requires_credentials | 绿=minio_from_env_requires_credentials
+//! // TDD-PROBE: MinioConfig::builder | 变异：默认 endpoint 指向非 loopback | 红=minio_builder_defaults_are_local | 绿=minio_builder_defaults_are_local
+//! // TDD-PROBE: MinioClient::new | 变异：非法配置也能构造客户端 | 红=minio_client_new_and_connect_do_not_network | 绿=minio_client_new_and_connect_do_not_network
+//! // TDD-PROBE: MinioClient::connect | 变异：connect 发起网络请求 | 红=minio_client_new_and_connect_do_not_network | 绿=minio_client_new_and_connect_do_not_network
+//! // TDD-PROBE: MinioClient::ping | 变异：挂起端点被当作可达 | 红=minio_ping_surfaces_unreachable | 绿=minio_ping_surfaces_unreachable
 
 mod oss {
     use std::io::{Read, Write};
@@ -1151,5 +1156,120 @@ mod s3 {
         ] {
             assert!(!permanent.is_retryable(), "{permanent:?} 不应可重试");
         }
+    }
+}
+
+mod minio {
+    //! MinIO 后端 TDD 探针（特性 002）：`MinioClient` 是 `S3Client` 的显式门面，
+    //! 数据面正确性由 `mod s3` 探针承担；此处覆盖 MinIO 语义的配置加载、
+    //! 构造不联网与探活失败面；对应 TDD-PROBE 行登记在文件头总表。
+
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    use objectx::minio::{MinioClient, MinioConfig};
+    use objectx::minio::{
+        ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET, ENV_BUCKET, ENV_CONNECT_TIMEOUT_MS, ENV_ENDPOINT,
+        ENV_FORCE_PATH_STYLE, ENV_MAX_IN_FLIGHT, ENV_MAX_RETRIES, ENV_REGION,
+        ENV_REQUEST_TIMEOUT_MS, ENV_SESSION_TOKEN, ENV_USER_AGENT,
+    };
+
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    const ALL_ENV: [&str; 12] = [
+        ENV_ENDPOINT,
+        ENV_REGION,
+        ENV_BUCKET,
+        ENV_ACCESS_KEY_ID,
+        ENV_ACCESS_KEY_SECRET,
+        ENV_SESSION_TOKEN,
+        ENV_FORCE_PATH_STYLE,
+        ENV_REQUEST_TIMEOUT_MS,
+        ENV_CONNECT_TIMEOUT_MS,
+        ENV_MAX_RETRIES,
+        ENV_MAX_IN_FLIGHT,
+        ENV_USER_AGENT,
+    ];
+
+    fn env_guard() -> std::sync::MutexGuard<'static, ()> {
+        let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for key in ALL_ENV {
+            std::env::remove_var(key);
+        }
+        guard
+    }
+
+    fn valid_config() -> MinioConfig {
+        MinioConfig::builder()
+            .bucket("probe-bucket")
+            .access_key_id("probe-key")
+            .access_key_secret("probe-secret")
+            .build()
+            .expect("必填项齐全应构建成功")
+    }
+
+    #[test]
+    fn minio_from_env_requires_credentials() {
+        let _guard = env_guard();
+        assert!(
+            MinioConfig::from_env().is_err(),
+            "缺失必填凭据必须 fail-closed"
+        );
+        std::env::set_var(ENV_BUCKET, "env-bucket");
+        std::env::set_var(ENV_ACCESS_KEY_ID, "env-key");
+        std::env::set_var(ENV_ACCESS_KEY_SECRET, "env-secret");
+        let config = MinioConfig::from_env().expect("必填项齐全应成功");
+        let inner = config.s3_config();
+        assert_eq!(inner.endpoint.as_deref(), Some("http://localhost:9000"));
+        assert_eq!(inner.region, "us-east-1");
+        assert!(inner.force_path_style);
+    }
+
+    #[test]
+    fn minio_builder_defaults_are_local() {
+        let config = valid_config();
+        let inner = config.s3_config();
+        assert_eq!(inner.endpoint.as_deref(), Some("http://localhost:9000"));
+        assert!(inner
+            .endpoint
+            .as_deref()
+            .is_some_and(|e| e.contains("localhost") || e.contains("127.0.0.1")));
+        assert_eq!(inner.region, "us-east-1");
+        assert!(inner.force_path_style);
+        config.validate().expect("合法配置应通过校验");
+    }
+
+    #[tokio::test]
+    async fn minio_client_new_and_connect_do_not_network() {
+        let client = MinioClient::new(valid_config()).expect("合法配置应构造成功");
+        let client2 = MinioClient::connect(valid_config())
+            .await
+            .expect("connect 不联网应成功");
+        assert_eq!(client.config().bucket, client2.config().bucket);
+        // Deserialize 不经过 validate：非法配置必须在 new/connect 被拒（fail-closed）。
+        let bad: MinioConfig =
+            serde_json::from_str("{}").expect("空对象可反序列化（serde 不校验）");
+        assert!(MinioClient::new(bad.clone()).is_err());
+        assert!(MinioClient::connect(bad).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn minio_ping_surfaces_unreachable() {
+        // 绑定 loopback 端口但不 accept：TCP 可连、HTTP 无响应；
+        // 短超时 + 最小重试次数使 ping 必然失败，离线且确定。
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+        let port = listener.local_addr().expect("local_addr").port();
+        let config = MinioConfig::builder()
+            .endpoint(format!("http://127.0.0.1:{port}"))
+            .bucket("probe-bucket")
+            .access_key_id("probe-key")
+            .access_key_secret("probe-secret")
+            .request_timeout(Duration::from_millis(300))
+            .max_retries(1)
+            .build()
+            .expect("合法配置应构建成功");
+        let client = MinioClient::new(config).expect("构造成功");
+        assert!(client.ping().await.is_err(), "挂起端点必须被判为不可达");
+        drop(listener);
     }
 }

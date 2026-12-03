@@ -4,7 +4,7 @@
     clippy::panic,
     clippy::unreachable
 )]
-//! SDD 规格对照（特性 002）：把 docs/标准.md 的章节条款转成可执行断言，合并自 oss_sdd_spec.rs 与 s3_sdd_spec.rs。
+//! SDD 规格对照（特性 002）：把 docs/标准.md 的章节条款转成可执行断言，合并自 oss_sdd_spec.rs 与 s3_sdd_spec.rs，minio 断言见 mod minio。
 //!
 //! // SPEC-MAP: S-1 | 1. 定位 | assert_positioning
 //! // SPEC-MAP: S-2 | 2. 字段治理 / 数据约定 | assert_field_and_data_governance
@@ -632,5 +632,28 @@ mod s3 {
         let first = signing_key(AK_SECRET, "20130524", "us-east-1", "s3");
         let second = signing_key(AK_SECRET, "20130524", "us-east-1", "s3");
         assert_eq!(first, second);
+    }
+}
+
+mod minio {
+    //! MinIO 后端 SDD 对照补充（特性 002）：章节映射由 `mod oss` / `mod s3`
+    //! 的 SPEC-MAP 表覆盖；此处补 MinIO 语义默认值的可执行断言。
+
+    use objectx::minio::{MinioConfig, ENV_PREFIX};
+
+    #[test]
+    fn assert_minio_defaults_and_env_prefix() {
+        // 标准.md §1 定位 / §2 字段治理：MinIO 默认形态与环境前缀。
+        assert_eq!(ENV_PREFIX, "FOUNDATIONX_OBJECTX_MINIO_");
+        let config = MinioConfig::builder()
+            .bucket("minio-bucket")
+            .access_key_id("i")
+            .access_key_secret("s")
+            .build()
+            .expect("合法配置应构建成功");
+        let inner = config.s3_config();
+        assert_eq!(inner.endpoint.as_deref(), Some("http://localhost:9000"));
+        assert_eq!(inner.region, "us-east-1");
+        assert!(inner.force_path_style);
     }
 }

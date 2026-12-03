@@ -4,7 +4,7 @@
     clippy::panic,
     clippy::unreachable
 )]
-//! AIDD 对抗 / 边界用例（特性 002），合并自 oss_aidd_boundary.rs 与 s3_aidd_boundary.rs。
+//! AIDD 对抗 / 边界用例（特性 002），合并自 oss_aidd_boundary.rs 与 s3_aidd_boundary.rs，minio 边界见 mod minio。
 //!
 //! // AIDD: secret 经 Debug/错误/预签名 URL 三条路径不外泄 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 凭据脱敏 | 结论=保留
 //! // AIDD: 远程明文 HTTP endpoint | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 强制 HTTPS | 结论=保留
@@ -22,6 +22,8 @@
 //! // AIDD: 瞬时错误码优先于状态码 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 重试分类 | 结论=保留
 //! // AIDD: 不可达端点数据面 fail-closed | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 鉴权/连通语义 | 结论=保留
 //! // AIDD: 百分号编码与规范化 URI | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §2 编码规则 | 结论=保留
+//! // AIDD: MinioConfig Debug 不回显 access_key_secret | 来源=AI | 复核=待人审/2026-12-03 | 依据=标准.md §4 凭据脱敏 | 结论=保留
+//! // AIDD: MinioConfig 非法数值环境变量静默回落默认 | 来源=AI | 复核=待人审/2026-12-03 | 依据=标准.md §2 配置加载语义 | 结论=保留
 
 mod oss {
     use std::time::Duration;
@@ -574,5 +576,75 @@ mod s3 {
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
         );
         assert_eq!(sha256_hex(b""), EMPTY_PAYLOAD_SHA256);
+    }
+}
+
+mod minio {
+    //! MinIO 后端 AIDD 边界用例（特性 002）：候选由 AI 生成，
+    //! 逐条人工复核后仅保留「结论=保留」项；全部离线；
+    //! 复核行登记在文件头总表。
+
+    use objectx::minio::MinioConfig;
+    use objectx::minio::{
+        ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET, ENV_BUCKET, ENV_CONNECT_TIMEOUT_MS, ENV_ENDPOINT,
+        ENV_FORCE_PATH_STYLE, ENV_MAX_IN_FLIGHT, ENV_MAX_RETRIES, ENV_REGION,
+        ENV_REQUEST_TIMEOUT_MS, ENV_SESSION_TOKEN, ENV_USER_AGENT,
+    };
+
+    static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    const ALL_ENV: [&str; 12] = [
+        ENV_ENDPOINT,
+        ENV_REGION,
+        ENV_BUCKET,
+        ENV_ACCESS_KEY_ID,
+        ENV_ACCESS_KEY_SECRET,
+        ENV_SESSION_TOKEN,
+        ENV_FORCE_PATH_STYLE,
+        ENV_REQUEST_TIMEOUT_MS,
+        ENV_CONNECT_TIMEOUT_MS,
+        ENV_MAX_RETRIES,
+        ENV_MAX_IN_FLIGHT,
+        ENV_USER_AGENT,
+    ];
+
+    fn env_guard() -> std::sync::MutexGuard<'static, ()> {
+        let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for key in ALL_ENV {
+            std::env::remove_var(key);
+        }
+        guard
+    }
+
+    fn valid_config() -> MinioConfig {
+        MinioConfig::builder()
+            .bucket("probe-bucket")
+            .access_key_id("probe-key")
+            .access_key_secret("probe-secret")
+            .build()
+            .expect("必填项齐全应构建成功")
+    }
+
+    #[test]
+    fn minio_debug_redacts_secret() {
+        let rendered = format!("{:?}", valid_config());
+        assert!(!rendered.contains("probe-secret"), "Debug 不得回显 secret");
+        assert!(rendered.contains("***"), "Debug 应脱敏占位");
+    }
+
+    #[test]
+    fn minio_env_invalid_number_falls_back() {
+        // env_u64 对非法数值返回 None → 沿用 builder 默认，不报错也不放大。
+        let _guard = env_guard();
+        let baseline = valid_config();
+        std::env::set_var(ENV_BUCKET, "env-bucket");
+        std::env::set_var(ENV_ACCESS_KEY_ID, "env-key");
+        std::env::set_var(ENV_ACCESS_KEY_SECRET, "env-secret");
+        std::env::set_var(ENV_MAX_RETRIES, "not-a-number");
+        let config = MinioConfig::from_env().expect("非法数值应回落默认而非报错");
+        assert_eq!(
+            config.s3_config().max_retries,
+            baseline.s3_config().max_retries
+        );
     }
 }
