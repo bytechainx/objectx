@@ -14,8 +14,8 @@ fn must_contain(rel: &str, needles: &[&str]) {
 
 #[test]
 fn required_test_tiers_are_present() {
-    must_contain("tests/s3_tdd_contracts.rs", &["TDD-PROBE:"]);
-    must_contain("tests/s3_sdd_spec.rs", &["SPEC-MAP:"]);
+    must_contain("tests/tdd_contracts.rs", &["TDD-PROBE:"]);
+    must_contain("tests/sdd_spec.rs", &["SPEC-MAP:"]);
     must_contain("tests/s3_object_key.rs", &["fn "]);
     must_contain("tests/s3_sigv4_vectors.rs", &["fn "]);
     must_contain("tests/s3_http_methods.rs", &["fn "]);
