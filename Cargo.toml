@@ -25,6 +25,19 @@ include = [
     "Cargo.toml",
 ]
 
+[lints.rust]
+private_interfaces = "deny"
+private_bounds = "deny"
+unused_must_use = "warn"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+
 [package.metadata.bytechainx]
 module_id = "objectx"
 owner = "bytechainx"
