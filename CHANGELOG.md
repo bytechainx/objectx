@@ -9,6 +9,8 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-03
+
 ### 新增
 
 - `minio` 后端：`MinioConfig` / `MinioConfigBuilder` / `MinioClient`，MinIO 形态
