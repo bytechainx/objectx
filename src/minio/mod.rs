@@ -1,0 +1,465 @@
+//! # objectx::minio — MinIO 后端
+//!
+//! MinIO 以显式第三后端身份接入：协议层复用 [`crate::s3`] 的 SigV4 实现，
+//! 本模块只负责 MinIO 语义的默认值与 `FOUNDATIONX_OBJECTX_MINIO_*` 环境变量。
+//! 默认强制 path-style 寻址（`{endpoint}/{bucket}/{key}`），这是 MinIO 与
+//! virtual-hosted 风格网关的通行做法；如需 virtual-hosted 可显式关闭。
+
+use std::time::Duration;
+
+use bytes::Bytes;
+
+use crate::s3::{
+    ByteStream, DownloadOptions, ListObjectsResult, ObjectKey, ObjectMeta, S3Client, S3Config,
+    S3ConfigBuilder, S3Health, S3Result, UploadOptions,
+};
+
+/// MinIO 默认 endpoint（本机开发实例）。
+pub const DEFAULT_ENDPOINT: &str = "http://localhost:9000";
+/// MinIO 默认 region；SigV4 签名串中 region 段，对 MinIO 一般任意合法值均可。
+pub const DEFAULT_REGION: &str = "us-east-1";
+
+/// `FOUNDATIONX_OBJECTX_MINIO_` 前缀下的环境变量名。
+pub const ENV_PREFIX: &str = "FOUNDATIONX_OBJECTX_MINIO_";
+/// 自定义 endpoint 环境变量名。
+pub const ENV_ENDPOINT: &str = "FOUNDATIONX_OBJECTX_MINIO_ENDPOINT";
+/// region 环境变量名。
+pub const ENV_REGION: &str = "FOUNDATIONX_OBJECTX_MINIO_REGION";
+/// bucket 环境变量名。
+pub const ENV_BUCKET: &str = "FOUNDATIONX_OBJECTX_MINIO_BUCKET";
+/// access key id 环境变量名。
+pub const ENV_ACCESS_KEY_ID: &str = "FOUNDATIONX_OBJECTX_MINIO_ACCESS_KEY_ID";
+/// access key secret 环境变量名。
+pub const ENV_ACCESS_KEY_SECRET: &str = "FOUNDATIONX_OBJECTX_MINIO_ACCESS_KEY_SECRET";
+/// session token 环境变量名。
+pub const ENV_SESSION_TOKEN: &str = "FOUNDATIONX_OBJECTX_MINIO_SESSION_TOKEN";
+/// 是否强制 path-style 环境变量名。
+pub const ENV_FORCE_PATH_STYLE: &str = "FOUNDATIONX_OBJECTX_MINIO_FORCE_PATH_STYLE";
+/// 请求超时（毫秒）环境变量名。
+pub const ENV_REQUEST_TIMEOUT_MS: &str = "FOUNDATIONX_OBJECTX_MINIO_REQUEST_TIMEOUT_MS";
+/// 连接超时（毫秒）环境变量名。
+pub const ENV_CONNECT_TIMEOUT_MS: &str = "FOUNDATIONX_OBJECTX_MINIO_CONNECT_TIMEOUT_MS";
+/// 最大重试次数环境变量名。
+pub const ENV_MAX_RETRIES: &str = "FOUNDATIONX_OBJECTX_MINIO_MAX_RETRIES";
+/// 最大并发在途请求数环境变量名。
+pub const ENV_MAX_IN_FLIGHT: &str = "FOUNDATIONX_OBJECTX_MINIO_MAX_IN_FLIGHT";
+/// `User-Agent` 环境变量名。
+pub const ENV_USER_AGENT: &str = "FOUNDATIONX_OBJECTX_MINIO_USER_AGENT";
+
+fn env_non_empty(name: &str) -> Option<String> {
+    std::env::var(name)
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+fn env_u64(name: &str) -> Option<u64> {
+    env_non_empty(name)?.parse().ok()
+}
+
+fn env_parse_bool(name: &str) -> Option<bool> {
+    match env_non_empty(name)?.to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Some(true),
+        "0" | "false" | "no" | "off" => Some(false),
+        _ => None,
+    }
+}
+
+/// MinIO 后端配置：字段语义与 [`S3Config`] 一致，默认值面向 MinIO。
+///
+/// 构造途径：[`MinioConfig::builder`]（链式）、[`MinioConfig::from_env`]
+/// （`FOUNDATIONX_OBJECTX_MINIO_*`）。最终校验与上界收敛由底层 [`S3Config::validate`]
+/// 统一执行。
+#[derive(Debug, Clone)]
+pub struct MinioConfig {
+    inner: S3Config,
+}
+
+impl MinioConfig {
+    /// 链式构造器；默认 `endpoint = http://localhost:9000`、`region = us-east-1`、
+    /// `force_path_style = true`。
+    #[must_use]
+    pub fn builder() -> MinioConfigBuilder {
+        MinioConfigBuilder {
+            endpoint: Some(DEFAULT_ENDPOINT.to_owned()),
+            region: DEFAULT_REGION.to_owned(),
+            bucket: None,
+            access_key_id: None,
+            access_key_secret: None,
+            session_token: None,
+            force_path_style: true,
+            allow_unsigned_payload_over_http: None,
+            request_timeout: None,
+            connect_timeout: None,
+            max_retries: None,
+            max_in_flight: None,
+            user_agent: None,
+        }
+    }
+
+    /// 从 `FOUNDATIONX_OBJECTX_MINIO_*` 环境变量加载；未设置的字段沿用 builder 默认。
+    ///
+    /// # 错误
+    ///
+    /// 必填凭据缺失或数值型环境变量非法时返回 [`S3Error::Config`]。
+    pub fn from_env() -> S3Result<Self> {
+        let mut builder = Self::builder();
+        if let Some(endpoint) = env_non_empty(ENV_ENDPOINT) {
+            builder = builder.endpoint(endpoint);
+        }
+        if let Some(region) = env_non_empty(ENV_REGION) {
+            builder = builder.region(region);
+        }
+        if let Some(bucket) = env_non_empty(ENV_BUCKET) {
+            builder = builder.bucket(bucket);
+        }
+        if let Some(id) = env_non_empty(ENV_ACCESS_KEY_ID) {
+            builder = builder.access_key_id(id);
+        }
+        if let Some(secret) = env_non_empty(ENV_ACCESS_KEY_SECRET) {
+            builder = builder.access_key_secret(secret);
+        }
+        if let Some(token) = env_non_empty(ENV_SESSION_TOKEN) {
+            builder = builder.session_token(token);
+        }
+        if let Some(flag) = env_parse_bool(ENV_FORCE_PATH_STYLE) {
+            builder = builder.force_path_style(flag);
+        }
+        if let Some(ms) = env_u64(ENV_REQUEST_TIMEOUT_MS) {
+            builder = builder.request_timeout(Duration::from_millis(ms));
+        }
+        if let Some(ms) = env_u64(ENV_CONNECT_TIMEOUT_MS) {
+            builder = builder.connect_timeout(Some(Duration::from_millis(ms)));
+        }
+        if let Some(n) = env_u64(ENV_MAX_RETRIES) {
+            builder = builder.max_retries(u32::try_from(n).unwrap_or(u32::MAX));
+        }
+        if let Some(n) = env_u64(ENV_MAX_IN_FLIGHT) {
+            builder = builder.max_in_flight(usize::try_from(n).unwrap_or(usize::MAX));
+        }
+        if let Some(agent) = env_non_empty(ENV_USER_AGENT) {
+            builder = builder.user_agent(agent);
+        }
+        builder.build()
+    }
+
+    /// 底层 [`S3Config`] 的只读视图。
+    #[must_use]
+    pub fn s3_config(&self) -> &S3Config {
+        &self.inner
+    }
+
+    /// 消耗自身得到底层 [`S3Config`]。
+    #[must_use]
+    pub fn into_s3_config(self) -> S3Config {
+        self.inner
+    }
+}
+
+/// MinIO 配置链式构造器。
+#[derive(Debug, Clone)]
+pub struct MinioConfigBuilder {
+    endpoint: Option<String>,
+    region: String,
+    bucket: Option<String>,
+    access_key_id: Option<String>,
+    access_key_secret: Option<String>,
+    session_token: Option<String>,
+    force_path_style: bool,
+    allow_unsigned_payload_over_http: Option<bool>,
+    request_timeout: Option<Duration>,
+    connect_timeout: Option<Duration>,
+    max_retries: Option<u32>,
+    max_in_flight: Option<usize>,
+    user_agent: Option<String>,
+}
+
+impl MinioConfigBuilder {
+    /// endpoint；`None` 时使用 [`DEFAULT_ENDPOINT`]。
+    #[must_use]
+    pub fn endpoint(mut self, endpoint: impl Into<String>) -> Self {
+        self.endpoint = Some(endpoint.into());
+        self
+    }
+
+    /// region；默认 [`DEFAULT_REGION`]。
+    #[must_use]
+    pub fn region(mut self, region: impl Into<String>) -> Self {
+        self.region = region.into();
+        self
+    }
+
+    /// 目标 bucket。
+    #[must_use]
+    pub fn bucket(mut self, bucket: impl Into<String>) -> Self {
+        self.bucket = Some(bucket.into());
+        self
+    }
+
+    /// access key id。
+    #[must_use]
+    pub fn access_key_id(mut self, access_key_id: impl Into<String>) -> Self {
+        self.access_key_id = Some(access_key_id.into());
+        self
+    }
+
+    /// access key secret。
+    #[must_use]
+    pub fn access_key_secret(mut self, access_key_secret: impl Into<String>) -> Self {
+        self.access_key_secret = Some(access_key_secret.into());
+        self
+    }
+
+    /// STS session token。
+    #[must_use]
+    pub fn session_token(mut self, session_token: impl Into<String>) -> Self {
+        self.session_token = Some(session_token.into());
+        self
+    }
+
+    /// 是否强制 path-style；默认 `true`。
+    #[must_use]
+    pub fn force_path_style(mut self, force_path_style: bool) -> Self {
+        self.force_path_style = force_path_style;
+        self
+    }
+
+    /// 是否允许明文 HTTP endpoint 上使用 `UNSIGNED-PAYLOAD`。
+    #[must_use]
+    pub fn allow_unsigned_payload_over_http(mut self, allow: bool) -> Self {
+        self.allow_unsigned_payload_over_http = Some(allow);
+        self
+    }
+
+    /// 单次请求超时。
+    #[must_use]
+    pub fn request_timeout(mut self, timeout: Duration) -> Self {
+        self.request_timeout = Some(timeout);
+        self
+    }
+
+    /// 连接超时；`None` 表示沿用 [`S3Config`] 默认。
+    #[must_use]
+    pub fn connect_timeout(mut self, timeout: Option<Duration>) -> Self {
+        self.connect_timeout = timeout;
+        self
+    }
+
+    /// 最大重试次数。
+    #[must_use]
+    pub fn max_retries(mut self, max_retries: u32) -> Self {
+        self.max_retries = Some(max_retries);
+        self
+    }
+
+    /// 最大并发在途请求数。
+    #[must_use]
+    pub fn max_in_flight(mut self, max_in_flight: usize) -> Self {
+        self.max_in_flight = Some(max_in_flight);
+        self
+    }
+
+    /// `User-Agent`；默认 `objectx-minio/<version>`。
+    #[must_use]
+    pub fn user_agent(mut self, user_agent: impl Into<String>) -> Self {
+        self.user_agent = Some(user_agent.into());
+        self
+    }
+
+    /// 构建 [`MinioConfig`]；字段校验与上界收敛委托 [`S3Config::validate`]。
+    ///
+    /// # 错误
+    ///
+    /// 任何字段非法时返回 [`S3Error::Config`]。
+    pub fn build(self) -> S3Result<MinioConfig> {
+        let mut builder = S3ConfigBuilder::new()
+            .region(self.region)
+            .force_path_style(self.force_path_style)
+            .user_agent(self.user_agent.unwrap_or_else(|| {
+                concat!("objectx-minio/", env!("CARGO_PKG_VERSION")).to_owned()
+            }));
+        if let Some(endpoint) = self.endpoint {
+            builder = builder.endpoint(endpoint);
+        }
+        if let Some(bucket) = self.bucket {
+            builder = builder.bucket(bucket);
+        }
+        if let Some(id) = self.access_key_id {
+            builder = builder.access_key_id(id);
+        }
+        if let Some(secret) = self.access_key_secret {
+            builder = builder.access_key_secret(secret);
+        }
+        if let Some(token) = self.session_token {
+            builder = builder.session_token(token);
+        }
+        if let Some(allow) = self.allow_unsigned_payload_over_http {
+            builder = builder.allow_unsigned_payload_over_http(allow);
+        }
+        if let Some(timeout) = self.request_timeout {
+            builder = builder.request_timeout(timeout);
+        }
+        if let Some(timeout) = self.connect_timeout {
+            builder = builder.connect_timeout(Some(timeout));
+        }
+        if let Some(max_retries) = self.max_retries {
+            builder = builder.max_retries(max_retries);
+        }
+        if let Some(max_in_flight) = self.max_in_flight {
+            builder = builder.max_in_flight(max_in_flight);
+        }
+        let inner = builder.build()?;
+        inner.validate()?;
+        Ok(MinioConfig { inner })
+    }
+}
+
+/// MinIO 客户端：数据面对 [`S3Client`] 的显式后端门面。
+///
+/// 所有方法签名与 [`S3Client`] 一致；本类型只标识「该连接面向 MinIO」，
+/// 便于调用方在三后端中显式选择，协议实现不复制第二份。
+#[derive(Debug, Clone)]
+pub struct MinioClient {
+    inner: S3Client,
+}
+
+impl MinioClient {
+    /// 同步构造：仅做配置校验与 HTTP 客户端构造，**不发起网络请求**。
+    ///
+    /// # 错误
+    ///
+    /// 配置非法时返回 [`S3Error::Config`]。
+    pub fn new(config: MinioConfig) -> S3Result<Self> {
+        Ok(Self {
+            inner: S3Client::new(config.into_s3_config())?,
+        })
+    }
+
+    /// 异步构造入口（不发起网络请求；连通性用 [`MinioClient::ping`] 显式确认）。
+    ///
+    /// # 错误
+    ///
+    /// 配置非法时返回 [`S3Error::Config`]。
+    pub async fn connect(config: MinioConfig) -> S3Result<Self> {
+        Self::new(config)
+    }
+
+    /// 从 `FOUNDATIONX_OBJECTX_MINIO_*` 环境变量构造。
+    ///
+    /// # 错误
+    ///
+    /// 必填凭据缺失或配置非法时返回 [`S3Error::Config`]。
+    pub async fn connect_from_env() -> S3Result<Self> {
+        Self::connect(MinioConfig::from_env()?).await
+    }
+
+    /// 当前配置的底层 [`S3Config`] 副本。
+    #[must_use]
+    pub fn config(&self) -> S3Config {
+        self.inner.config()
+    }
+
+    /// 底层 [`S3Client`] 只读引用（逃生舱：S3 专有能力可经此调用）。
+    #[must_use]
+    pub fn s3_client(&self) -> &S3Client {
+        &self.inner
+    }
+
+    /// 连通性探测：`HEAD /{bucket}`。语义同 [`S3Client::ping`]。
+    ///
+    /// # 错误
+    ///
+    /// 端点不可达或返回非权限类错误状态码时返回 [`S3Error`]。
+    pub async fn ping(&self) -> S3Result<()> {
+        self.inner.ping().await
+    }
+
+    /// 健康检查。语义同 [`S3Client::health_check`]。
+    pub async fn health_check(&self) -> S3Result<S3Health> {
+        self.inner.health_check().await
+    }
+
+    /// 上传内存对象。语义同 [`S3Client::put_object`]。
+    pub async fn put_object(
+        &self,
+        key: &ObjectKey,
+        body: Bytes,
+        options: &UploadOptions,
+    ) -> S3Result<ObjectMeta> {
+        self.inner.put_object(key, body, options).await
+    }
+
+    /// 流式上传。语义同 [`S3Client::put_object_stream`]。
+    pub async fn put_object_stream(
+        &self,
+        key: &ObjectKey,
+        stream: ByteStream,
+        options: &UploadOptions,
+        content_length: Option<u64>,
+    ) -> S3Result<ObjectMeta> {
+        self.inner
+            .put_object_stream(key, stream, options, content_length)
+            .await
+    }
+
+    /// 下载对象。语义同 [`S3Client::get_object`]。
+    pub async fn get_object(
+        &self,
+        key: &ObjectKey,
+        options: &DownloadOptions,
+    ) -> S3Result<(ObjectMeta, ByteStream)> {
+        self.inner.get_object(key, options).await
+    }
+
+    /// 下载并读完全部字节。语义同 [`S3Client::get_object_bytes`]。
+    pub async fn get_object_bytes(&self, key: &ObjectKey) -> S3Result<Bytes> {
+        self.inner.get_object_bytes(key).await
+    }
+
+    /// 删除对象。语义同 [`S3Client::delete_object`]。
+    pub async fn delete_object(&self, key: &ObjectKey) -> S3Result<()> {
+        self.inner.delete_object(key).await
+    }
+
+    /// 对象元数据。语义同 [`S3Client::head_object`]。
+    pub async fn head_object(&self, key: &ObjectKey) -> S3Result<ObjectMeta> {
+        self.inner.head_object(key).await
+    }
+
+    /// 分页列举。语义同 [`S3Client::list_objects_v2`]。
+    pub async fn list_objects_v2(
+        &self,
+        prefix: Option<&str>,
+        continuation_token: Option<&str>,
+        max_keys: Option<usize>,
+    ) -> S3Result<ListObjectsResult> {
+        self.inner
+            .list_objects_v2(prefix, continuation_token, max_keys)
+            .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builder_defaults_are_minio_shaped() {
+        let config = MinioConfig::builder()
+            .access_key_id("ak")
+            .access_key_secret("sk")
+            .bucket("bkt")
+            .build()
+            .expect("config");
+        assert!(config.s3_config().force_path_style);
+        assert_eq!(config.s3_config().region, DEFAULT_REGION);
+        assert_eq!(config.s3_config().effective_endpoint(), DEFAULT_ENDPOINT);
+        assert!(config.s3_config().user_agent.starts_with("objectx-minio/"));
+    }
+
+    #[test]
+    fn env_prefix_constants_are_namespaced() {
+        assert!(ENV_ENDPOINT.starts_with(ENV_PREFIX));
+        assert!(ENV_ACCESS_KEY_SECRET.starts_with(ENV_PREFIX));
+    }
+}
