@@ -4,32 +4,28 @@
     clippy::panic,
     clippy::unreachable
 )]
-//! AIDD 对抗 / 边界用例（特性 002）——objectx 三后端合并版。
+//! AIDD 对抗 / 边界用例（特性 002），合并自 oss_aidd_boundary.rs 与 s3_aidd_boundary.rs，minio 边界见 mod minio。
 //!
-//! 复核表按后端分节保留在 `mod oss` / `mod s3` / `mod minio` 内；
-//! 候选由 AI 生成，逐条人工复核后仅保留「结论=保留」项；全部离线。
+//! // AIDD: secret 经 Debug/错误/预签名 URL 三条路径不外泄 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 凭据脱敏 | 结论=保留
+//! // AIDD: 远程明文 HTTP endpoint | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 强制 HTTPS | 结论=保留
+//! // AIDD: ObjectKey 路径穿越与超长 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §2 对象键校验 | 结论=保留
+//! // AIDD: 超限对象大小 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 资源上界 | 结论=保留
+//! // AIDD: 鉴权降级文案多形态 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 4xx 不重试 | 结论=保留
+//! // AIDD: 不可达端点与已关闭客户端 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 超时/生命周期 | 结论=保留
+//! // AIDD: 签名向量与资源归一 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §2 单一签名入口 | 结论=保留
+//! // AIDD: 分片切分边界 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §2 split_parts 唯一 | 结论=保留
+//! // AIDD: 对象键 1024/1025 字节与 Unicode 边界 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §2 键上限 | 结论=保留
+//! // AIDD: 桶名 2/3/63/64 字节边界 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 桶名约束 | 结论=保留
+//! // AIDD: 预签名有效期极值 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 有效期收敛 | 结论=保留
+//! // AIDD: 凭据四出口不外泄 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 凭据脱敏 | 结论=保留
+//! // AIDD: 服务端超长错误消息 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 错误截断 | 结论=保留
+//! // AIDD: 瞬时错误码优先于状态码 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 重试分类 | 结论=保留
+//! // AIDD: 不可达端点数据面 fail-closed | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 鉴权/连通语义 | 结论=保留
+//! // AIDD: 百分号编码与规范化 URI | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §2 编码规则 | 结论=保留
+//! // AIDD: MinioConfig Debug 不回显 access_key_secret | 来源=AI | 复核=待人审/2026-12-03 | 依据=标准.md §4 凭据脱敏 | 结论=保留
+//! // AIDD: MinioConfig 非法数值环境变量静默回落默认 | 来源=AI | 复核=待人审/2026-12-03 | 依据=标准.md §2 配置加载语义 | 结论=保留
 
 mod oss {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable
-    )]
-    //! AIDD 对抗 / 边界用例（特性 002）。
-    //!
-    //! 候选由 AI 生成，逐条人工复核后仅保留「结论=保留」项；丢弃项登记于 PR 描述。
-    //! 全部离线（不依赖真实 OSS，也不使用 `#[ignore]`）。
-    //!
-    //! // AIDD: secret 经 Debug/错误/预签名 URL 三条路径不外泄 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 凭据脱敏 | 结论=保留
-    //! // AIDD: 远程明文 HTTP endpoint | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 强制 HTTPS | 结论=保留
-    //! // AIDD: ObjectKey 路径穿越与超长 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §2 对象键校验 | 结论=保留
-    //! // AIDD: 超限对象大小 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 资源上界 | 结论=保留
-    //! // AIDD: 鉴权降级文案多形态 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 4xx 不重试 | 结论=保留
-    //! // AIDD: 不可达端点与已关闭客户端 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 超时/生命周期 | 结论=保留
-    //! // AIDD: 签名向量与资源归一 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §2 单一签名入口 | 结论=保留
-    //! // AIDD: 分片切分边界 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §2 split_parts 唯一 | 结论=保留
-
     use std::time::Duration;
 
     use bytes::Bytes;
@@ -258,26 +254,6 @@ mod oss {
 }
 
 mod s3 {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable
-    )]
-    //! AIDD 对抗 / 边界用例（特性 002）。
-    //!
-    //! 候选由 AI 生成，逐条人工复核后仅保留「结论=保留」项；丢弃项登记于 PR 描述。
-    //! 全部离线（本地一次性 TCP 服务 + 纯函数），不依赖真实对象存储，也不使用 `#[ignore]`。
-    //!
-    //! // AIDD: 对象键 1024/1025 字节与 Unicode 边界 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §2 键上限 | 结论=保留
-    //! // AIDD: 桶名 2/3/63/64 字节边界 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 桶名约束 | 结论=保留
-    //! // AIDD: 预签名有效期极值 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 有效期收敛 | 结论=保留
-    //! // AIDD: 凭据四出口不外泄 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 凭据脱敏 | 结论=保留
-    //! // AIDD: 服务端超长错误消息 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 错误截断 | 结论=保留
-    //! // AIDD: 瞬时错误码优先于状态码 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 重试分类 | 结论=保留
-    //! // AIDD: 不可达端点数据面 fail-closed | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 鉴权/连通语义 | 结论=保留
-    //! // AIDD: 百分号编码与规范化 URI | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §2 编码规则 | 结论=保留
-
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::time::Duration;
@@ -605,10 +581,8 @@ mod s3 {
 
 mod minio {
     //! MinIO 后端 AIDD 边界用例（特性 002）：候选由 AI 生成，
-    //! 逐条人工复核后仅保留「结论=保留」项；全部离线。
-    //!
-    //! // AIDD: MinioConfig Debug 不回显 access_key_secret | 来源=AI | 复核=待人审/2026-12-03 | 依据=标准.md §4 凭据脱敏 | 结论=保留
-    //! // AIDD: MinioConfig 非法数值环境变量静默回落默认 | 来源=AI | 复核=待人审/2026-12-03 | 依据=标准.md §2 配置加载语义 | 结论=保留
+    //! 逐条人工复核后仅保留「结论=保留」项；全部离线；
+    //! 复核行登记在文件头总表。
 
     use objectx::minio::MinioConfig;
     use objectx::minio::{

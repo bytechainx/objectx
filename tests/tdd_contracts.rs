@@ -4,39 +4,37 @@
     clippy::panic,
     clippy::unreachable
 )]
-//! TDD 行为契约（特性 002）——objectx 三后端合并版。
+//! TDD 行为契约（特性 002）：objectx 单 crate 三后端（oss / s3 / minio），合并自 oss_tdd_contracts.rs 与 s3_tdd_contracts.rs，minio 探针见 mod minio。
 //!
-//! 探针表按后端分节保留在 `mod oss` / `mod s3` / `mod minio` 内，
-//! 条目名与 `specs/features/002-*/contracts/public-api-contract.md` 中
-//! objectx 节登记逐字一致；红/绿用例名亦逐字保留。
+//! // TDD-PROBE: OssConfig::from_env | 变异：必填环境变量缺失时回落到默认值 | 红=from_env_fails_closed_on_missing_credentials | 绿=from_env_fails_closed_on_missing_credentials
+//! // TDD-PROBE: OssConfig::from_toml | 变异：TOML 中的 access_key_secret 被接受 | 红=from_toml_rejects_credentials | 绿=from_toml_rejects_credentials
+//! // TDD-PROBE: OssConfig::validate | 变异：远程明文 HTTP endpoint 被放行 | 红=validate_forces_https_and_hard_caps | 绿=validate_forces_https_and_hard_caps
+//! // TDD-PROBE: OssClient::new | 变异：非法配置也能构造客户端 | 红=client_new_is_sync_and_fail_fast | 绿=client_new_is_sync_and_fail_fast
+//! // TDD-PROBE: OssClient::ping | 变异：200 响应被当作探活失败 | 红=ping_reports_reachability | 绿=ping_reports_reachability
+//! // TDD-PROBE: OssClient::put_object | 变异：超限对象放行上传 | 红=put_object_round_trip_and_size_guard | 绿=put_object_round_trip_and_size_guard
+//! // TDD-PROBE: OssClient::get_object | 变异：404 被当作成功返回空体 | 红=get_object_reads_body_and_surfaces_404 | 绿=get_object_reads_body_and_surfaces_404
+//! // TDD-PROBE: OssClient::delete_object | 变异：404 不再视为幂等成功 | 红=delete_object_is_idempotent | 绿=delete_object_is_idempotent
+//! // TDD-PROBE: sign_v1 | 变异：签名串少一个换行分隔符 | 红=sign_v1_matches_known_vector | 绿=sign_v1_matches_known_vector
+//! // TDD-PROBE: OssError::is_retryable | 变异：鉴权失败降级也被判可重试 | 红=error_is_retryable_by_classification | 绿=error_is_retryable_by_classification
+//! // TDD-PROBE: S3Config::from_env | 变异：必填环境变量缺失时回落到默认值 | 红=from_env_requires_credentials | 绿=from_env_requires_credentials
+//! // TDD-PROBE: S3Config::from_toml | 变异：TOML 中的 access_key_secret 被接受 | 红=from_toml_rejects_secret_keys | 绿=from_toml_rejects_secret_keys
+//! // TDD-PROBE: S3Config::validate | 变异：桶名长度上界被放宽 | 红=validate_enforces_shape_and_bounds | 绿=validate_enforces_shape_and_bounds
+//! // TDD-PROBE: S3Client::new | 变异：非法配置也能构造客户端 | 红=client_new_and_connect_do_not_network | 绿=client_new_and_connect_do_not_network
+//! // TDD-PROBE: S3Client::connect | 变异：connect 发起网络请求 | 红=client_new_and_connect_do_not_network | 绿=client_new_and_connect_do_not_network
+//! // TDD-PROBE: S3Client::ping | 变异：403 被当作不可达 | 红=ping_distinguishes_reachable_from_forbidden | 绿=ping_distinguishes_reachable_from_forbidden
+//! // TDD-PROBE: S3Client::put_object | 变异：上传返回的元数据 size 恒为 0 | 红=put_object_returns_metadata | 绿=put_object_returns_metadata
+//! // TDD-PROBE: S3Client::get_object_bytes | 变异：404 被当作成功返回空体 | 红=get_object_bytes_surfaces_404 | 绿=get_object_bytes_surfaces_404
+//! // TDD-PROBE: S3Client::list_objects_v2 | 变异：列举结果丢弃全部 key | 红=list_objects_v2_parses_keys | 绿=list_objects_v2_parses_keys
+//! // TDD-PROBE: ObjectKey::new | 变异：接受 `..` 路径片段 | 红=object_key_rejects_traversal | 绿=object_key_rejects_traversal
+//! // TDD-PROBE: presign_get | 变异：有效期不再收敛到上限 | 红=presign_get_signs_and_clamps_expiry | 绿=presign_get_signs_and_clamps_expiry
+//! // TDD-PROBE: S3Error::is_retryable | 变异：瞬时错误码不再优先于状态码 | 红=error_is_retryable_matrix | 绿=error_is_retryable_matrix
+//! // TDD-PROBE: MinioConfig::from_env | 变异：缺失必填凭据时回落默认值放行 | 红=minio_from_env_requires_credentials | 绿=minio_from_env_requires_credentials
+//! // TDD-PROBE: MinioConfig::builder | 变异：默认 endpoint 指向非 loopback | 红=minio_builder_defaults_are_local | 绿=minio_builder_defaults_are_local
+//! // TDD-PROBE: MinioClient::new | 变异：非法配置也能构造客户端 | 红=minio_client_new_and_connect_do_not_network | 绿=minio_client_new_and_connect_do_not_network
+//! // TDD-PROBE: MinioClient::connect | 变异：connect 发起网络请求 | 红=minio_client_new_and_connect_do_not_network | 绿=minio_client_new_and_connect_do_not_network
+//! // TDD-PROBE: MinioClient::ping | 变异：挂起端点被当作可达 | 红=minio_ping_surfaces_unreachable | 绿=minio_ping_surfaces_unreachable
 
 mod oss {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable
-    )]
-    //! TDD 行为契约（特性 002）。
-    //!
-    //! 下表逐条登记 `specs/features/002-*/contracts/public-api-contract.md` 中 ossx 的全部入口。
-    //! 公开 API 已存在，先写断言只能得到假断言，因此每条入口都在 `/tmp` 的变异副本上
-    //! 观测过红、再在本树观测绿；变异描述与复现命令见 PR 描述。
-    //!
-    //! 数据面入口用**本地一次性 TCP 服务**（loopback HTTP）驱动，完全离线、
-    //! 不依赖真实 OSS，也不使用 `#[ignore]`。
-    //!
-    //! // TDD-PROBE: OssConfig::from_env | 变异：必填环境变量缺失时回落到默认值 | 红=from_env_fails_closed_on_missing_credentials | 绿=from_env_fails_closed_on_missing_credentials
-    //! // TDD-PROBE: OssConfig::from_toml | 变异：TOML 中的 access_key_secret 被接受 | 红=from_toml_rejects_credentials | 绿=from_toml_rejects_credentials
-    //! // TDD-PROBE: OssConfig::validate | 变异：远程明文 HTTP endpoint 被放行 | 红=validate_forces_https_and_hard_caps | 绿=validate_forces_https_and_hard_caps
-    //! // TDD-PROBE: OssClient::new | 变异：非法配置也能构造客户端 | 红=client_new_is_sync_and_fail_fast | 绿=client_new_is_sync_and_fail_fast
-    //! // TDD-PROBE: OssClient::ping | 变异：200 响应被当作探活失败 | 红=ping_reports_reachability | 绿=ping_reports_reachability
-    //! // TDD-PROBE: OssClient::put_object | 变异：超限对象放行上传 | 红=put_object_round_trip_and_size_guard | 绿=put_object_round_trip_and_size_guard
-    //! // TDD-PROBE: OssClient::get_object | 变异：404 被当作成功返回空体 | 红=get_object_reads_body_and_surfaces_404 | 绿=get_object_reads_body_and_surfaces_404
-    //! // TDD-PROBE: OssClient::delete_object | 变异：404 不再视为幂等成功 | 红=delete_object_is_idempotent | 绿=delete_object_is_idempotent
-    //! // TDD-PROBE: sign_v1 | 变异：签名串少一个换行分隔符 | 红=sign_v1_matches_known_vector | 绿=sign_v1_matches_known_vector
-    //! // TDD-PROBE: OssError::is_retryable | 变异：鉴权失败降级也被判可重试 | 红=error_is_retryable_by_classification | 绿=error_is_retryable_by_classification
-
     use std::io::{Read, Write};
     use std::net::{SocketAddr, TcpListener, ToSocketAddrs};
     use std::sync::{Arc, Mutex, MutexGuard};
@@ -655,34 +653,6 @@ operation_deadline_ms = 4000
 }
 
 mod s3 {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable
-    )]
-    //! TDD 行为契约（特性 002）。
-    //!
-    //! 下表逐条登记 `specs/features/002-*/contracts/public-api-contract.md` 中 s3x 的全部入口。
-    //! 公开 API 已存在，先写断言只能得到假断言，因此每条入口都在 `/tmp` 的变异副本上
-    //! 观测过红、再在本树观测绿；变异描述与复现命令见 PR 描述。
-    //!
-    //! 数据面入口用**本地一次性 TCP 服务**驱动（path-style + loopback HTTP），完全离线、
-    //! 不依赖真实对象存储，也不使用 `#[ignore]`。
-    //!
-    //! // TDD-PROBE: S3Config::from_env | 变异：必填环境变量缺失时回落到默认值 | 红=from_env_requires_credentials | 绿=from_env_requires_credentials
-    //! // TDD-PROBE: S3Config::from_toml | 变异：TOML 中的 access_key_secret 被接受 | 红=from_toml_rejects_secret_keys | 绿=from_toml_rejects_secret_keys
-    //! // TDD-PROBE: S3Config::validate | 变异：桶名长度上界被放宽 | 红=validate_enforces_shape_and_bounds | 绿=validate_enforces_shape_and_bounds
-    //! // TDD-PROBE: S3Client::new | 变异：非法配置也能构造客户端 | 红=client_new_and_connect_do_not_network | 绿=client_new_and_connect_do_not_network
-    //! // TDD-PROBE: S3Client::connect | 变异：connect 发起网络请求 | 红=client_new_and_connect_do_not_network | 绿=client_new_and_connect_do_not_network
-    //! // TDD-PROBE: S3Client::ping | 变异：403 被当作不可达 | 红=ping_distinguishes_reachable_from_forbidden | 绿=ping_distinguishes_reachable_from_forbidden
-    //! // TDD-PROBE: S3Client::put_object | 变异：上传返回的元数据 size 恒为 0 | 红=put_object_returns_metadata | 绿=put_object_returns_metadata
-    //! // TDD-PROBE: S3Client::get_object_bytes | 变异：404 被当作成功返回空体 | 红=get_object_bytes_surfaces_404 | 绿=get_object_bytes_surfaces_404
-    //! // TDD-PROBE: S3Client::list_objects_v2 | 变异：列举结果丢弃全部 key | 红=list_objects_v2_parses_keys | 绿=list_objects_v2_parses_keys
-    //! // TDD-PROBE: ObjectKey::new | 变异：接受 `..` 路径片段 | 红=object_key_rejects_traversal | 绿=object_key_rejects_traversal
-    //! // TDD-PROBE: presign_get | 变异：有效期不再收敛到上限 | 红=presign_get_signs_and_clamps_expiry | 绿=presign_get_signs_and_clamps_expiry
-    //! // TDD-PROBE: S3Error::is_retryable | 变异：瞬时错误码不再优先于状态码 | 红=error_is_retryable_matrix | 绿=error_is_retryable_matrix
-
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::time::Duration;
@@ -1192,13 +1162,7 @@ mod s3 {
 mod minio {
     //! MinIO 后端 TDD 探针（特性 002）：`MinioClient` 是 `S3Client` 的显式门面，
     //! 数据面正确性由 `mod s3` 探针承担；此处覆盖 MinIO 语义的配置加载、
-    //! 构造不联网与探活失败面。
-    //!
-    //! // TDD-PROBE: MinioConfig::from_env | 变异：缺失必填凭据时回落默认值放行 | 红=minio_from_env_requires_credentials | 绿=minio_from_env_requires_credentials
-    //! // TDD-PROBE: MinioConfig::builder | 变异：默认 endpoint 指向非 loopback | 红=minio_builder_defaults_are_local | 绿=minio_builder_defaults_are_local
-    //! // TDD-PROBE: MinioClient::new | 变异：非法配置也能构造客户端 | 红=minio_client_new_and_connect_do_not_network | 绿=minio_client_new_and_connect_do_not_network
-    //! // TDD-PROBE: MinioClient::connect | 变异：connect 发起网络请求 | 红=minio_client_new_and_connect_do_not_network | 绿=minio_client_new_and_connect_do_not_network
-    //! // TDD-PROBE: MinioClient::ping | 变异：挂起端点被当作可达 | 红=minio_ping_surfaces_unreachable | 绿=minio_ping_surfaces_unreachable
+    //! 构造不联网与探活失败面；对应 TDD-PROBE 行登记在文件头总表。
 
     use std::net::TcpListener;
     use std::time::Duration;

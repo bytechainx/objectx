@@ -4,27 +4,22 @@
     clippy::panic,
     clippy::unreachable
 )]
-//! SDD 规格对照（特性 002）——objectx 三后端合并版。
+//! SDD 规格对照（特性 002）：把 docs/标准.md 的章节条款转成可执行断言，合并自 oss_sdd_spec.rs 与 s3_sdd_spec.rs，minio 断言见 mod minio。
 //!
-//! SPEC-MAP 表按后端分节保留在 `mod oss` / `mod s3` 内，章节名与
-//! `docs/标准.md` 的 ## 章节一一对应；`mod minio` 补 MinIO 语义断言。
+//! // SPEC-MAP: S-1 | 1. 定位 | assert_positioning
+//! // SPEC-MAP: S-2 | 2. 字段治理 / 数据约定 | assert_field_and_data_governance
+//! // SPEC-MAP: S-3 | 3. 资源治理 | assert_resource_governance
+//! // SPEC-MAP: S-4 | 4. 安全约定 | assert_security_contracts
+//! // SPEC-MAP: S-5 | 5. 验收 | assert_acceptance
+//! // SPEC-MAP: S-6 | 6. 质量门禁约束 | assert_quality_gates
+//! // SPEC-MAP: S-1 | 1. 定位 | assert_positioning
+//! // SPEC-MAP: S-2 | 2. 字段治理 / 数据约定 | assert_field_and_data_governance
+//! // SPEC-MAP: S-3 | 3. 资源治理 | assert_resource_governance
+//! // SPEC-MAP: S-4 | 4. 安全约定 | assert_security_contracts
+//! // SPEC-MAP: S-5 | 5. 验收 | assert_acceptance
+//! // SPEC-MAP: S-6 | 6. 质量门禁约束 | assert_quality_gates
 
 mod oss {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable
-    )]
-    //! SDD 规格对照（特性 002）：把 `docs/标准.md` 的章节条款转成可执行断言。
-    //!
-    //! // SPEC-MAP: S-1 | 1. 定位 | assert_positioning
-    //! // SPEC-MAP: S-2 | 2. 字段治理 / 数据约定 | assert_field_and_data_governance
-    //! // SPEC-MAP: S-3 | 3. 资源治理 | assert_resource_governance
-    //! // SPEC-MAP: S-4 | 4. 安全约定 | assert_security_contracts
-    //! // SPEC-MAP: S-5 | 5. 验收 | assert_acceptance
-    //! // SPEC-MAP: S-6 | 6. 质量门禁约束 | assert_quality_gates
-
     use std::time::Duration;
 
     use bytes::Bytes;
@@ -301,21 +296,6 @@ mod oss {
 }
 
 mod s3 {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        clippy::panic,
-        clippy::unreachable
-    )]
-    //! SDD 规格对照（特性 002）：把 `docs/标准.md` 的章节条款转成可执行断言。
-    //!
-    //! // SPEC-MAP: S-1 | 1. 定位 | assert_positioning
-    //! // SPEC-MAP: S-2 | 2. 字段治理 / 数据约定 | assert_field_and_data_governance
-    //! // SPEC-MAP: S-3 | 3. 资源治理 | assert_resource_governance
-    //! // SPEC-MAP: S-4 | 4. 安全约定 | assert_security_contracts
-    //! // SPEC-MAP: S-5 | 5. 验收 | assert_acceptance
-    //! // SPEC-MAP: S-6 | 6. 质量门禁约束 | assert_quality_gates
-
     use std::time::Duration;
 
     use objectx::s3::{
