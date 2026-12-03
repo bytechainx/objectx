@@ -154,6 +154,26 @@ impl MinioConfig {
     pub fn into_s3_config(self) -> S3Config {
         self.inner
     }
+
+    /// 校验底层 [`S3Config`]；与 [`S3Config::validate`] 语义一致。
+    ///
+    /// # 错误
+    ///
+    /// 字段非法时返回 [`S3Error::Config`]。
+    pub fn validate(&self) -> S3Result<()> {
+        self.inner.validate()
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for MinioConfig {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        Ok(Self {
+            inner: <S3Config as serde::Deserialize>::deserialize(deserializer)?,
+        })
+    }
 }
 
 /// MinIO 配置链式构造器。

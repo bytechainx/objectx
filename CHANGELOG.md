@@ -13,6 +13,10 @@
 
 - `Cargo.toml` 补 `[package.metadata.bytechainx]`（`module_id` / `owner` / `role` /
   `semantic_contract`），对齐工作区 COLA ontology 登记要求（特性 008 `CAO-001`）。
+- `MinioConfig` 补 `validate()` 与 `serde::Deserialize` 实现（均委托底层
+  `S3Config`），与 `OssConfig` / `S3Config` 对齐配置范式（特性 002 B1）。
+- TDD / SDD / AIDD 三层测试合并为规范名 `tests/{tdd_contracts,sdd_spec,aidd_boundary}.rs`，
+  按 `mod oss` / `mod s3` / `mod minio` 分节，补齐 MinIO 后端探针（特性 002 C 维）。
 
 ## [0.1.0] - 2026-12-03
 
