@@ -9,14 +9,14 @@
 use objectx::s3::{
     aws_endpoint_for_region, backoff_delay, byte_stream_from_bytes, canonical_request,
     canonical_uri_for_key, default_retry_config, is_s3_retryable, percent_encode, presign_get,
-    presign_put, sign_request, signing_key, ByteStream, CanonicalRequest, DeleteError,
+    presign_put, sign_request, signing_key, BatchItem, ByteStream, CanonicalRequest, DeleteError,
     DeleteObjectsResult, DownloadOptions, ListObjectsResult, ObjectKey, ObjectMeta, PresignOptions,
     RetryConfig, S3Client, S3Config, S3ConfigBuilder, S3Error, S3Health, S3Result, SignRequest,
     Signature, UploadOptions, ALGORITHM, DEFAULT_MAX_IN_FLIGHT, DEFAULT_MAX_RETRIES,
     DEFAULT_REGION, DEFAULT_REQUEST_TIMEOUT_MS, EMPTY_PAYLOAD_SHA256, ENV_ACCESS_KEY_ID,
     ENV_ACCESS_KEY_SECRET, ENV_BUCKET, ENV_ENDPOINT, ENV_PREFIX, ENV_REGION, ENV_SESSION_TOKEN,
-    HARD_MAX_IN_FLIGHT, MAX_ERROR_BODY_BYTES, MAX_LIST_KEYS, MAX_OBJECT_KEY_BYTES,
-    MAX_RETRY_ATTEMPTS, PRESIGN_SIGNED_HEADERS, S3_SERVICE, UNSIGNED_PAYLOAD,
+    HARD_MAX_IN_FLIGHT, MAX_DELETE_OBJECTS, MAX_ERROR_BODY_BYTES, MAX_LIST_KEYS,
+    MAX_OBJECT_KEY_BYTES, MAX_RETRY_ATTEMPTS, PRESIGN_SIGNED_HEADERS, S3_SERVICE, UNSIGNED_PAYLOAD,
 };
 
 fn assert_send_sync<T: Send + Sync>() {}
@@ -65,6 +65,7 @@ fn public_constants_are_stable() {
     assert_eq!(MAX_OBJECT_KEY_BYTES, 1_024);
     assert_eq!(MAX_ERROR_BODY_BYTES, 4_096);
     assert_eq!(MAX_LIST_KEYS, 1_000);
+    assert_eq!(MAX_DELETE_OBJECTS, 1_000);
     assert_eq!(EMPTY_PAYLOAD_SHA256.len(), 64);
 }
 
@@ -86,6 +87,7 @@ fn public_types_are_send_sync_clone_and_debug() {
     assert_send_sync::<ListObjectsResult>();
     assert_send_sync::<DeleteObjectsResult>();
     assert_send_sync::<DeleteError>();
+    assert_send_sync::<BatchItem<ObjectMeta>>();
     // `ByteStream` 是 `Box<dyn Stream + Send>`，只保证 `Send`。
     assert_send::<ByteStream>();
 
@@ -105,6 +107,7 @@ fn public_types_are_send_sync_clone_and_debug() {
     assert_debug::<S3Health>();
     assert_debug::<ObjectKey>();
     assert_debug::<S3Error>();
+    assert_debug::<BatchItem<ObjectMeta>>();
     assert_deserialize::<S3Config>();
 }
 

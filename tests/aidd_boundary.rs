@@ -189,6 +189,14 @@ mod oss {
         assert!(!error.is_retryable(), "本地拒绝不可重试");
         assert!(closed.get_object("k").await.is_err());
         assert!(closed.delete_object("k").await.is_err());
+        // 批量数据面同样 fail-closed：扇出逐项落 Err，delete_objects 整体 Err。
+        let puts = closed
+            .put_objects(&[("k", Bytes::from_static(b"x"))], &Default::default())
+            .await;
+        assert!(puts[0].result.is_err());
+        let gets = closed.get_objects(&["k"]).await;
+        assert!(gets[0].result.is_err());
+        assert!(closed.delete_objects(&["k"]).await.is_err());
         let health = closed.health_check().await;
         assert!(health.is_err(), "生命周期拒绝必须 Err 而不是「不可用」结论");
     }
@@ -260,9 +268,9 @@ mod s3 {
 
     use objectx::s3::{
         canonical_query_string, canonical_uri_for_key, percent_encode, presign_get, sha256_hex,
-        ObjectKey, S3Client, S3Config, S3Error, SignRequest, UploadOptions, EMPTY_PAYLOAD_SHA256,
-        HARD_MAX_PRESIGN_EXPIRES_SECS, MAX_BUCKET_NAME_LEN, MAX_ERROR_MESSAGE_CHARS,
-        MAX_OBJECT_KEY_BYTES, MAX_RETRY_ATTEMPTS, UNSIGNED_PAYLOAD,
+        DownloadOptions, ObjectKey, S3Client, S3Config, S3Error, SignRequest, UploadOptions,
+        EMPTY_PAYLOAD_SHA256, HARD_MAX_PRESIGN_EXPIRES_SECS, MAX_BUCKET_NAME_LEN,
+        MAX_ERROR_MESSAGE_CHARS, MAX_OBJECT_KEY_BYTES, MAX_RETRY_ATTEMPTS, UNSIGNED_PAYLOAD,
     };
 
     const AK_ID: &str = "AKIAIOSFODNN7EXAMPLE";
@@ -522,6 +530,46 @@ mod s3 {
             );
             assert!(error.is_retryable(), "{label} 的网络故障应可重试");
         }
+
+        // 批量扇出：每项独立落 Err（连接类、可重试），单点失败不中断整体。
+        let keys = [key_for("batch-a"), key_for("batch-b")];
+        let puts = client
+            .put_objects(
+                &[
+                    (keys[0].clone(), bytes::Bytes::from_static(b"x")),
+                    (keys[1].clone(), bytes::Bytes::from_static(b"y")),
+                ],
+                &UploadOptions::default(),
+            )
+            .await;
+        assert_eq!(puts.len(), keys.len());
+        for item in &puts {
+            let error = item.result.as_ref().expect_err("批量 put 必须逐项失败");
+            assert!(
+                matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)),
+                "{error:?}"
+            );
+            assert!(error.is_retryable(), "{error:?}");
+        }
+        let gets = client.get_objects(&keys, &DownloadOptions::default()).await;
+        assert_eq!(gets.len(), keys.len());
+        for item in &gets {
+            let error = item.result.as_ref().expect_err("批量 get 必须逐项失败");
+            assert!(
+                matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)),
+                "{error:?}"
+            );
+        }
+        let error = client
+            .delete_objects(&keys)
+            .await
+            .expect_err("批量删除必须失败");
+        assert!(
+            matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)),
+            "{error:?}"
+        );
+        assert!(error.is_retryable(), "{error:?}");
+
         assert!(client.list_objects_v2(None, None, None).await.is_err());
         assert!(client.ping().await.is_err());
 

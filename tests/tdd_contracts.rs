@@ -14,6 +14,10 @@
 //! // TDD-PROBE: OssClient::put_object | 变异：超限对象放行上传 | 红=put_object_round_trip_and_size_guard | 绿=put_object_round_trip_and_size_guard
 //! // TDD-PROBE: OssClient::get_object | 变异：404 被当作成功返回空体 | 红=get_object_reads_body_and_surfaces_404 | 绿=get_object_reads_body_and_surfaces_404
 //! // TDD-PROBE: OssClient::delete_object | 变异：404 不再视为幂等成功 | 红=delete_object_is_idempotent | 绿=delete_object_is_idempotent
+//! // TDD-PROBE: OssClient::delete_objects | 变异：DeleteMultipleObjects 漏发 Content-MD5 或吞掉逐键错误 | 红=delete_objects_sends_md5_and_merges_result | 绿=delete_objects_sends_md5_and_merges_result
+//! // TDD-PROBE: OssClient::delete_objects | 变异：非法 key 不再前置整体拒绝 | 红=delete_objects_rejects_invalid_key_before_network | 绿=delete_objects_rejects_invalid_key_before_network
+//! // TDD-PROBE: OssClient::put_objects | 变异：批量结果顺序与请求不一致 | 红=put_get_objects_fan_out_per_item | 绿=put_get_objects_fan_out_per_item
+//! // TDD-PROBE: OssClient::get_objects | 变异：批量结果顺序与请求不一致 | 红=put_get_objects_fan_out_per_item | 绿=put_get_objects_fan_out_per_item
 //! // TDD-PROBE: sign_v1 | 变异：签名串少一个换行分隔符 | 红=sign_v1_matches_known_vector | 绿=sign_v1_matches_known_vector
 //! // TDD-PROBE: OssError::is_retryable | 变异：鉴权失败降级也被判可重试 | 红=error_is_retryable_by_classification | 绿=error_is_retryable_by_classification
 //! // TDD-PROBE: S3Config::from_env | 变异：必填环境变量缺失时回落到默认值 | 红=from_env_requires_credentials | 绿=from_env_requires_credentials
@@ -25,6 +29,9 @@
 //! // TDD-PROBE: S3Client::put_object | 变异：上传返回的元数据 size 恒为 0 | 红=put_object_returns_metadata | 绿=put_object_returns_metadata
 //! // TDD-PROBE: S3Client::get_object_bytes | 变异：404 被当作成功返回空体 | 红=get_object_bytes_surfaces_404 | 绿=get_object_bytes_surfaces_404
 //! // TDD-PROBE: S3Client::list_objects_v2 | 变异：列举结果丢弃全部 key | 红=list_objects_v2_parses_keys | 绿=list_objects_v2_parses_keys
+//! // TDD-PROBE: S3Client::delete_objects | 变异：DeleteObjects 响应逐键错误被吞掉 | 红=delete_objects_posts_and_merges | 绿=delete_objects_posts_and_merges
+//! // TDD-PROBE: S3Client::put_objects | 变异：批量结果顺序与请求不一致 | 红=put_get_objects_fan_out_per_item | 绿=put_get_objects_fan_out_per_item
+//! // TDD-PROBE: S3Client::get_objects | 变异：非法 range 不再逐项落 Err | 红=get_objects_surfaces_per_item_errors | 绿=get_objects_surfaces_per_item_errors
 //! // TDD-PROBE: ObjectKey::new | 变异：接受 `..` 路径片段 | 红=object_key_rejects_traversal | 绿=object_key_rejects_traversal
 //! // TDD-PROBE: presign_get | 变异：有效期不再收敛到上限 | 红=presign_get_signs_and_clamps_expiry | 绿=presign_get_signs_and_clamps_expiry
 //! // TDD-PROBE: S3Error::is_retryable | 变异：瞬时错误码不再优先于状态码 | 红=error_is_retryable_matrix | 绿=error_is_retryable_matrix
@@ -593,6 +600,88 @@ operation_deadline_ms = 4000
         assert!(error.is_retryable(), "5xx 是瞬时故障：{error:?}");
     }
 
+    /// `OssClient::delete_objects`：`DeleteMultipleObjects` 必须携带 `Content-MD5`
+    /// 并把逐键 `<Deleted>` / `<Error>` 合并进结果。
+    #[tokio::test]
+    async fn delete_objects_sends_md5_and_merges_result() {
+        let (endpoint, captured) = serve_capturing(
+            "HTTP/1.1 200 OK",
+            "",
+            "<DeleteResult>\
+<Deleted><Key>a.txt</Key></Deleted>\
+<Error><Key>b.txt</Key><Code>AccessDenied</Code><Message>denied</Message></Error>\
+<Error><Code>InternalError</Code><Message>boom</Message><Key>c.txt</Key></Error>\
+</DeleteResult>",
+            1,
+        );
+        let client = loopback_client(&endpoint);
+        let result = client
+            .delete_objects(&["a.txt", "b.txt", "c.txt"])
+            .await
+            .expect("DeleteMultipleObjects 必须成功");
+        assert_eq!(result.deleted, vec!["a.txt"]);
+        assert_eq!(result.errors.len(), 2);
+        assert_eq!(result.errors[0].key, "b.txt");
+        assert_eq!(result.errors[0].code, "AccessDenied");
+        // `<Error>` 内字段顺序不固定：Code/Message 先于 Key 也必须合并完整。
+        assert_eq!(result.errors[1].key, "c.txt");
+        assert_eq!(result.errors[1].code, "InternalError");
+        assert_eq!(result.errors[1].message, "boom");
+
+        let request = captured.lock().expect("捕获锁").join("\n").to_lowercase();
+        assert!(request.contains("post /?delete"), "{request}");
+        assert!(request.contains("content-md5:"), "{request}");
+        assert!(request.contains("<delete>"), "{request}");
+        assert!(request.contains("<key>a.txt</key>"), "{request}");
+        assert!(request.contains("authorization: oss "), "{request}");
+    }
+
+    /// `OssClient::delete_objects`：任一非法 key 在发请求前整体 fail-closed；
+    /// 空输入不发请求直接返回空结果。
+    #[tokio::test]
+    async fn delete_objects_rejects_invalid_key_before_network() {
+        let client = loopback_client("http://localhost:1");
+        let error = client
+            .delete_objects(&["ok.txt", "../escape"])
+            .await
+            .expect_err("任一非法 key 必须整体拒绝");
+        assert!(matches!(error, OssError::Config(_)), "{error:?}");
+        assert!(client
+            .delete_objects(&[])
+            .await
+            .expect("空输入不发请求")
+            .deleted
+            .is_empty());
+    }
+
+    /// `OssClient::put_objects` / `get_objects`：扇出逐项成败，结果顺序与请求一致。
+    #[tokio::test]
+    async fn put_get_objects_fan_out_per_item() {
+        let endpoint = serve("HTTP/1.1 200 OK", "payload", 8);
+        let client = loopback_client(&endpoint);
+        let puts = client
+            .put_objects(
+                &[
+                    ("a.txt", Bytes::from_static(b"1")),
+                    ("b.txt", Bytes::from_static(b"2")),
+                ],
+                &UploadOptions::default(),
+            )
+            .await;
+        assert_eq!(puts.len(), 2);
+        assert_eq!(puts[0].key, "a.txt");
+        assert_eq!(puts[1].key, "b.txt");
+        assert!(puts.iter().all(|item| item.result.is_ok()));
+
+        let gets = client.get_objects(&["a.txt", "b.txt"]).await;
+        assert_eq!(gets.len(), 2);
+        assert_eq!(gets[0].key, "a.txt");
+        for item in &gets {
+            let body = item.result.as_ref().expect("批量 get 必须成功");
+            assert_eq!(&body[..], b"payload");
+        }
+    }
+
     /// `sign_v1`：OSS Signature V1（HMAC-SHA1）已知向量与纯函数形态。
     #[test]
     fn sign_v1_matches_known_vector() {
@@ -659,8 +748,8 @@ mod s3 {
 
     use bytes::Bytes;
     use objectx::s3::{
-        is_s3_retryable, presign_get, ListObjectsResult, ObjectKey, ObjectMeta, S3Client, S3Config,
-        S3Error, UploadOptions, ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET,
+        is_s3_retryable, presign_get, DownloadOptions, ListObjectsResult, ObjectKey, ObjectMeta,
+        S3Client, S3Config, S3Error, UploadOptions, ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET,
         ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP, ENV_BUCKET, ENV_CONNECT_TIMEOUT_MS, ENV_ENDPOINT,
         ENV_FORCE_PATH_STYLE, ENV_MAX_IN_FLIGHT, ENV_MAX_RETRIES, ENV_REGION,
         ENV_REQUEST_TIMEOUT_MS, ENV_SESSION_TOKEN, ENV_USER_AGENT, HARD_MAX_IN_FLIGHT,
@@ -1028,6 +1117,94 @@ mod s3 {
             .await
             .expect_err("max_keys=0 必须拒绝");
         assert!(matches!(error, S3Error::Config(_)), "{error:?}");
+    }
+
+    /// `S3Client::delete_objects`：`DeleteObjects` POST 合并 `<Deleted>` 与逐键 `<Error>`；
+    /// 空输入不发请求。
+    #[tokio::test]
+    async fn delete_objects_posts_and_merges() {
+        let body = concat!(
+            "<DeleteResult>",
+            "<Deleted><Key>a.txt</Key></Deleted>",
+            "<Error><Key>b.txt</Key><Code>AccessDenied</Code><Message>denied</Message></Error>",
+            "</DeleteResult>"
+        );
+        let endpoint = serve("HTTP/1.1 200 OK", body, 1);
+        let client = S3Client::new(config(&endpoint)).expect("同步构造");
+        let keys = [
+            ObjectKey::new("a.txt").expect("合法键"),
+            ObjectKey::new("b.txt").expect("合法键"),
+        ];
+        let result = client
+            .delete_objects(&keys)
+            .await
+            .expect("DeleteObjects 必须成功");
+        assert_eq!(result.deleted, vec!["a.txt"]);
+        assert_eq!(result.errors.len(), 1);
+        assert_eq!(result.errors[0].key, "b.txt");
+        assert_eq!(result.errors[0].code, "AccessDenied");
+
+        // 空输入不发请求：端点不可达也必须成功。
+        let offline = S3Client::new(config("http://127.0.0.1:1")).expect("同步构造");
+        let empty = offline
+            .delete_objects(&[])
+            .await
+            .expect("空批量删除不发请求");
+        assert!(empty.deleted.is_empty() && empty.errors.is_empty());
+    }
+
+    /// `S3Client::put_objects` / `get_objects`：扇出逐项成败，结果顺序与请求一致。
+    #[tokio::test]
+    async fn put_get_objects_fan_out_per_item() {
+        let endpoint = serve("HTTP/1.1 200 OK", "payload", 8);
+        let client = S3Client::new(config(&endpoint)).expect("同步构造");
+        let items = [
+            (
+                ObjectKey::new("a.txt").expect("合法键"),
+                Bytes::from_static(b"1"),
+            ),
+            (
+                ObjectKey::new("b.txt").expect("合法键"),
+                Bytes::from_static(b"2"),
+            ),
+        ];
+        let puts = client.put_objects(&items, &UploadOptions::default()).await;
+        assert_eq!(puts.len(), 2);
+        assert_eq!(puts[0].key, "a.txt");
+        assert_eq!(puts[1].key, "b.txt");
+        assert!(puts.iter().all(|item| item.result.is_ok()));
+
+        let keys = [
+            ObjectKey::new("a.txt").expect("合法键"),
+            ObjectKey::new("b.txt").expect("合法键"),
+        ];
+        let gets = client.get_objects(&keys, &DownloadOptions::default()).await;
+        assert_eq!(gets.len(), 2);
+        assert_eq!(gets[0].key, "a.txt");
+        for item in &gets {
+            let (_, body) = item.result.as_ref().expect("批量 get 必须成功");
+            assert_eq!(&body[..], b"payload");
+        }
+    }
+
+    /// `S3Client::get_objects`：非法 range 逐项落 `Err`，不影响其它项。
+    #[tokio::test]
+    async fn get_objects_surfaces_per_item_errors() {
+        let endpoint = serve("HTTP/1.1 200 OK", "payload", 4);
+        let client = S3Client::new(config(&endpoint)).expect("同步构造");
+        let keys = [
+            ObjectKey::new("a.txt").expect("合法键"),
+            ObjectKey::new("b.txt").expect("合法键"),
+        ];
+        // 起点大于终点：本地参数错误，每项独立为 Err，不发请求。
+        let results = client
+            .get_objects(&keys, &DownloadOptions::with_range(9, 0))
+            .await;
+        assert_eq!(results.len(), 2);
+        for item in &results {
+            let error = item.result.as_ref().expect_err("非法 range 必须逐项落 Err");
+            assert!(matches!(error, S3Error::Config(_)), "{item:?}");
+        }
     }
 
     /// `ObjectKey::new`：唯一合法对象键入口，构造期完成全部校验。

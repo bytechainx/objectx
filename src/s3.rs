@@ -85,6 +85,7 @@
 //! | [`sign_request`] / [`canonical_request`] / [`percent_encode`] / [`signing_key`] | SigV4 原语（纯函数，便于复用与验证） |
 //! | [`parse_list_objects_v2`] / [`ListObjectsResult`] | `ListObjectsV2` 响应解析 |
 //! | [`build_delete_objects_body`] / [`parse_delete_objects`] | 批量删除请求体构造与结果解析 |
+//! | [`BatchItem`] / [`DeleteError`] / [`DeleteObjectsResult`] / [`MAX_DELETE_OBJECTS`] | 批量数据面：扇出逐项成败与协议级批量删除 |
 //!
 //! # 配置
 //!
@@ -114,7 +115,8 @@ mod types;
 mod xml;
 
 pub use client::{
-    S3Client, S3Health, MAX_ERROR_BODY_BYTES, MAX_ERROR_MESSAGE_CHARS, MAX_LIST_KEYS,
+    S3Client, S3Health, MAX_DELETE_OBJECTS, MAX_ERROR_BODY_BYTES, MAX_ERROR_MESSAGE_CHARS,
+    MAX_LIST_KEYS,
 };
 pub use config::{
     aws_endpoint_for_region, S3Config, S3ConfigBuilder, DEFAULT_CONNECT_TIMEOUT_MS,
@@ -143,8 +145,8 @@ pub use sign::{
     EMPTY_PAYLOAD_SHA256, S3_SERVICE, TERMINATOR, UNSIGNED_PAYLOAD,
 };
 pub use types::{
-    byte_stream_from_bytes, ByteStream, DownloadOptions, ObjectKey, ObjectMeta, UploadOptions,
-    MAX_OBJECT_KEY_BYTES,
+    byte_stream_from_bytes, BatchItem, ByteStream, DownloadOptions, ObjectKey, ObjectMeta,
+    UploadOptions, MAX_OBJECT_KEY_BYTES,
 };
 pub use xml::{
     build_delete_objects_body, parse_delete_objects, parse_error_code_message,
@@ -220,6 +222,9 @@ mod public_api_surface {
         assert_eq!(MAX_OBJECT_KEY_BYTES, 1024);
         assert_eq!(MAX_ERROR_BODY_BYTES, 4096);
         assert_eq!(MAX_LIST_KEYS, 1_000);
+        assert_eq!(MAX_DELETE_OBJECTS, 1_000);
+        let item: Option<BatchItem<ObjectMeta>> = None;
+        let _ = item;
         assert_eq!(
             aws_endpoint_for_region("us-east-1"),
             "https://s3.us-east-1.amazonaws.com"
@@ -245,6 +250,7 @@ mod public_api_surface {
         assert_send_sync::<RetryConfig>();
         assert_send_sync::<PresignOptions>();
         assert_send_sync::<Signature>();
+        assert_send_sync::<BatchItem<ObjectMeta>>();
 
         assert_clone::<S3Client>();
         assert_clone::<S3Config>();

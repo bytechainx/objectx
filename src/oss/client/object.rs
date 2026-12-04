@@ -68,6 +68,7 @@ impl OssClient {
             &resource,
             config.sse_enabled || options.sse_enabled,
             options.forbid_overwrite,
+            "",
         )?;
 
         let url = object_url(&self.inner.base, &key)?;

@@ -32,6 +32,8 @@ pub const MAX_MULTIPART_PARTS: usize = 10_000;
 pub const MAX_OBJECT_KEY_BYTES: usize = 1_023;
 /// 进程内保留的 multipart orphan 审计记录硬上界。
 pub const ORPHAN_AUDIT_CAPACITY: usize = 1_024;
+/// 单次 `DeleteMultipleObjects` 允许的最大对象数（OSS 协议上限）。
+pub const MAX_DELETE_OBJECTS: usize = 1_000;
 
 /// multipart part number 上界（与 [`MAX_MULTIPART_PARTS`] 保持一致）。
 const MAX_PART_NUMBER: u32 = 10_000;
@@ -185,12 +187,12 @@ impl fmt::Debug for OssClient {
 pub use self::bucket_lifecycle::{LifecycleRule, LifecycleStatus};
 pub(crate) use self::endpoint::{normalize_key, object_url, virtual_host_base};
 pub(crate) use self::http::{
-    header_value, map_network, map_status, object_meta_from_headers, put_output_from_headers,
-    read_limited_body, signed_headers, signed_headers_with, status_error,
+    content_md5, header_value, map_network, map_status, object_meta_from_headers,
+    put_output_from_headers, read_limited_body, signed_headers, signed_headers_with, status_error,
 };
 pub(crate) use self::xml::{
-    build_complete_xml, parse_upload_id, validate_complete_parts, validate_etag,
-    validate_part_number, validate_upload_id,
+    build_complete_xml, build_delete_multiple_objects_xml, parse_delete_result, parse_upload_id,
+    validate_complete_parts, validate_etag, validate_part_number, validate_upload_id,
 };
 
 // ── 分页解析与 multipart 计划 / 孤儿风险辅助（crate 内共享） ──────────────────
@@ -328,6 +330,7 @@ fn elapsed_millis(started: Instant) -> u64 {
     u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
+mod batch;
 mod bucket_lifecycle;
 mod endpoint;
 mod http;

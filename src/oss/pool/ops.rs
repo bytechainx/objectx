@@ -26,6 +26,7 @@ impl OssPool {
             &resource,
             sse,
             forbid_overwrite,
+            "",
         )?;
         let url = object_url(&self.inner.base, key)?;
         let response = self
@@ -144,6 +145,67 @@ impl OssPool {
             status,
             &String::from_utf8_lossy(&body),
         ))
+    }
+
+    /// 单个 chunk 的 `DeleteMultipleObjects` 请求（并发许可由调用方持有）。
+    pub(super) async fn delete_objects_once(
+        &self,
+        keys: &[String],
+    ) -> OssResult<DeleteObjectsResult> {
+        let credentials = self.credentials().await?;
+        let body = build_delete_multiple_objects_xml(keys);
+        let body_bytes = Bytes::from(body.into_bytes());
+        let md5 = content_md5(&body_bytes);
+        let resource = sign::canonicalized_resource_with_subresources(
+            &self.inner.config.bucket,
+            "",
+            &[("delete", None)],
+        );
+        let headers = signed_headers_with(
+            &credentials.access_key_id,
+            &credentials.access_key_secret,
+            credentials.security_token.as_deref(),
+            "POST",
+            "application/xml",
+            &resource,
+            self.inner.config.sse_enabled,
+            false,
+            &md5,
+        )?;
+        let mut url = self.inner.base.clone();
+        url.set_path("/");
+        url.set_query(Some("delete"));
+        let response = self
+            .inner
+            .http
+            .request(Method::POST, url)
+            .headers(headers)
+            .body(body_bytes)
+            .send()
+            .await
+            .map_err(|error| map_network("DELETE_MULTIPLE", &error))?;
+        let status = response.status();
+        if !status.is_success() {
+            let body = read_limited_body(
+                response,
+                self.inner.config.max_error_body_bytes,
+                "DELETE_MULTIPLE error body",
+            )
+            .await?;
+            return Err(status_error(
+                "DELETE_MULTIPLE",
+                "/",
+                status,
+                &String::from_utf8_lossy(&body),
+            ));
+        }
+        let bytes = read_limited_body(
+            response,
+            self.inner.config.max_buffer_bytes,
+            "DELETE_MULTIPLE body",
+        )
+        .await?;
+        parse_delete_result(&String::from_utf8_lossy(&bytes))
     }
 
     pub(super) async fn head_once(&self, key: &str) -> OssResult<ObjectMeta> {

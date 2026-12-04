@@ -247,6 +247,20 @@ fn precondition_header_value(value: &str) -> S3Result<String> {
     Ok(trimmed.to_owned())
 }
 
+/// 批量操作的逐项结果。
+///
+/// 批量扇出（`put_objects` / `get_objects`）按请求顺序返回一项一结果：
+/// 每个对象独立成败，`result` 为 `Ok` 时携带该对象的结果，`Err` 时携带
+/// 该对象的单次错误。批量删除 `delete_objects` 走协议级 `DeleteObjects`，
+/// 不使用本类型。
+#[derive(Debug)]
+pub struct BatchItem<T> {
+    /// 请求中的对象键。
+    pub key: String,
+    /// 该键的操作结果。
+    pub result: S3Result<T>,
+}
+
 /// 下载选项。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DownloadOptions {

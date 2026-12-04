@@ -51,6 +51,7 @@
 //! | live_oss_client_construct_ping_health | `OssClient::{new, connect, new_with_retry, connect_with_retry, from_env, config, retry_config, is_closed, multipart_orphan_audits, orphan_audit_overflow_count, ping, health_check}` |
 //! | live_oss_pool_construct_ping_health_stats | `OssPool::{new, connect, new_with_retry, connect_with_retry, connect_with_provider, from_env, config, retry_config, provider_name, stats, ping, health_check, health}`（`connect_with_provider` 走自定义凭据提供者的真实探活） |
 //! | live_oss_object_crud_roundtrip | `OssClient::{put_object, head_object, get_object, list_objects, delete_object}`（含 404 映射 Backend、删除幂等） |
+//! | live_oss_batch_objects_roundtrip | `OssClient::{put_objects, get_objects, delete_objects}`（扇出逐项往返 + DeleteMultipleObjects 逐键结果合并） |
 //! | live_oss_concurrent_puts | 并发许可下的多任务 `put_object`/`get_object` 往返 |
 //! | live_oss_presigned_url_roundtrip | `OssClient::presign_url`（GET 免签直读 / 缺失对象 4xx / PUT 免签直写回读） |
 //! | live_oss_multipart_high_level | `OssClient::put_object_multipart`（3 分片完整编排 + 孤儿审计恒空） |
@@ -708,6 +709,73 @@ async fn live_oss_object_crud_roundtrip() {
         );
         m(client.delete_object(&key_text).await)?;
         m(client.delete_object(&key_bin).await)?;
+        Ok(())
+    }
+    .await;
+
+    let remaining = cleanup(&client, &keys, &prefix)
+        .await
+        .expect("清理后核查 list 必须可用");
+    assert!(
+        remaining.is_empty(),
+        "前缀 {prefix} 清理后仍有残留: {remaining:?}"
+    );
+    outcome.expect("live 用例主体必须成功");
+}
+
+/// 批量数据面：`put_objects` / `get_objects` 扇出逐项往返 + `delete_objects`
+/// `DeleteMultipleObjects` 协议删除与逐键结果合并。
+#[tokio::test]
+#[ignore = "需要真实阿里云 OSS 与 FOUNDATIONX_OBJECTX_OSS_* 环境变量"]
+async fn live_oss_batch_objects_roundtrip() {
+    let client = OssClient::from_env().expect("FOUNDATIONX_OBJECTX_OSS_* 必须已注入");
+    let prefix = unique_prefix();
+    let keys: Vec<String> = ["a.txt", "b.txt", "c.txt"]
+        .iter()
+        .map(|name| format!("{prefix}batch/{name}"))
+        .collect();
+    let bodies: Vec<Bytes> = (0..keys.len())
+        .map(|index| Bytes::from(format!("batch payload {index}").into_bytes()))
+        .collect();
+
+    let outcome: Result<(), String> = async {
+        let items: Vec<(&str, Bytes)> = keys
+            .iter()
+            .zip(bodies.iter().cloned())
+            .map(|(key, body)| (key.as_str(), body))
+            .collect();
+        let puts = client.put_objects(&items, &UploadOptions::default()).await;
+        require!(puts.len() == keys.len(), "批量 put 项数必须一致");
+        for item in &puts {
+            require!(item.result.is_ok(), "批量 put 必须逐项成功: {item:?}");
+        }
+
+        let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+        let gets = client.get_objects(&key_refs).await;
+        require!(gets.len() == keys.len(), "批量 get 项数必须一致");
+        for (item, body) in gets.iter().zip(bodies.iter()) {
+            let fetched = item.result.as_ref().expect("批量 get 必须成功");
+            require!(fetched == body, "批量 get 必须逐字节一致");
+        }
+
+        let deleted = client
+            .delete_objects(&key_refs)
+            .await
+            .expect("批量删除必须成功");
+        require!(
+            deleted.deleted.len() == keys.len(),
+            "批量删除应覆盖全部键: {deleted:?}"
+        );
+        require!(
+            deleted.errors.is_empty(),
+            "DeleteMultipleObjects 逐键错误必须为空: {deleted:?}"
+        );
+        for key in &keys {
+            require!(
+                client.get_object(key).await.is_err(),
+                "批量删除后不得再读到 {key}"
+            );
+        }
         Ok(())
     }
     .await;

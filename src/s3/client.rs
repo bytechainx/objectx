@@ -11,10 +11,11 @@
 //! - [`S3Client::put_object_stream`] 使用 `UNSIGNED-PAYLOAD` 占位哈希，即**签名不
 //!   覆盖请求体**。HTTPS 下传输层仍保证完整性；明文 HTTP 下两个环节同时失守，
 //!   故该组合默认被拒绝，需显式放行。流式请求体无法回放，故不做重试。
-//! - 批量删除只提供请求体构造与结果解析的纯函数（见
-//!   [`build_delete_objects_body`](crate::s3::build_delete_objects_body) /
-//!   [`parse_delete_objects`](crate::s3::parse_delete_objects)）：S3 要求
-//!   该接口附带 `Content-MD5`（或等价校验和头），本 crate 不引入摘要依赖。
+//! - 批量删除 [`S3Client::delete_objects`] 走 `DeleteObjects` 协议：请求体由
+//!   [`build_delete_objects_body`](crate::s3::build_delete_objects_body) 构造，
+//!   响应由 [`parse_delete_objects`](crate::s3::parse_delete_objects) 解析，
+//!   逐键失败保留在 [`DeleteObjectsResult::errors`](crate::s3::DeleteObjectsResult)
+//!   中；超过 [`MAX_DELETE_OBJECTS`] 自动分块。
 //! - `max_in_flight` 覆盖**整个请求生命周期**：并发许可由请求发起时取得，直到
 //!   响应处理完毕才释放。[`S3Client::get_object`] 返回的字节流会**继续持有**该许可
 //!   （见 [`guarded_body_stream`]），因此流未被消费完或未被丢弃之前，不会让出并发额度。
@@ -39,6 +40,7 @@ use crate::s3::types::{ByteStream, ObjectKey, ObjectMeta};
 use crate::s3::xml;
 
 mod api;
+mod batch;
 mod inner;
 
 /// 读取**错误**响应时最多保留的字节数（避免无界读取与日志放大）。
@@ -47,6 +49,8 @@ pub const MAX_ERROR_BODY_BYTES: usize = 4096;
 pub const MAX_ERROR_MESSAGE_CHARS: usize = 512;
 /// 单次 `ListObjectsV2` 允许的最大页大小。
 pub const MAX_LIST_KEYS: usize = 1_000;
+/// 单次 `DeleteObjects` 允许的最大对象数（S3 协议上限）。
+pub const MAX_DELETE_OBJECTS: usize = 1_000;
 
 /// 健康检查结果。
 #[derive(Debug, Clone, PartialEq, Eq)]

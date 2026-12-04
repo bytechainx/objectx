@@ -44,9 +44,10 @@ use objectx::s3::{
     ENV_FORCE_PATH_STYLE, ENV_MAX_IN_FLIGHT, ENV_MAX_RETRIES, ENV_PREFIX, ENV_REGION,
     ENV_REQUEST_TIMEOUT_MS, ENV_SESSION_TOKEN, ENV_USER_AGENT, HARD_MAX_CONNECT_TIMEOUT_MS,
     HARD_MAX_DELAY_MS, HARD_MAX_IN_FLIGHT, HARD_MAX_PRESIGN_EXPIRES_SECS,
-    HARD_MAX_REQUEST_TIMEOUT_MS, HARD_MAX_RETRIES, MAX_BUCKET_NAME_LEN, MAX_ERROR_BODY_BYTES,
-    MAX_ERROR_MESSAGE_CHARS, MAX_LIST_KEYS, MAX_OBJECT_KEY_BYTES, MAX_RETRY_ATTEMPTS,
-    MIN_BUCKET_NAME_LEN, PRESIGN_SIGNED_HEADERS, S3_SERVICE, TERMINATOR, UNSIGNED_PAYLOAD,
+    HARD_MAX_REQUEST_TIMEOUT_MS, HARD_MAX_RETRIES, MAX_BUCKET_NAME_LEN, MAX_DELETE_OBJECTS,
+    MAX_ERROR_BODY_BYTES, MAX_ERROR_MESSAGE_CHARS, MAX_LIST_KEYS, MAX_OBJECT_KEY_BYTES,
+    MAX_RETRY_ATTEMPTS, MIN_BUCKET_NAME_LEN, PRESIGN_SIGNED_HEADERS, S3_SERVICE, TERMINATOR,
+    UNSIGNED_PAYLOAD,
 };
 
 const E2E_MANIFEST: &[(&str, &str)] = &[
@@ -60,6 +61,9 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("variant", "S3Error::Timeout"),
     ("variant", "S3Error::Unsupported"),
     ("fn", "S3Error::is_retryable"),
+    ("type", "BatchItem"),
+    ("field", "BatchItem::key"),
+    ("field", "BatchItem::result"),
     ("type", "CanonicalRequest"),
     ("field", "CanonicalRequest::canonical_request"),
     ("field", "CanonicalRequest::signed_headers"),
@@ -114,8 +118,10 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "S3Client::connect"),
     ("fn", "S3Client::connect_from_env"),
     ("fn", "S3Client::delete_object"),
+    ("fn", "S3Client::delete_objects"),
     ("fn", "S3Client::get_object"),
     ("fn", "S3Client::get_object_bytes"),
+    ("fn", "S3Client::get_objects"),
     ("fn", "S3Client::head_object"),
     ("fn", "S3Client::health_check"),
     ("fn", "S3Client::list_objects_v2"),
@@ -123,6 +129,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "S3Client::ping"),
     ("fn", "S3Client::put_object"),
     ("fn", "S3Client::put_object_stream"),
+    ("fn", "S3Client::put_objects"),
     ("type", "S3Config"),
     ("field", "S3Config::access_key_id"),
     ("field", "S3Config::access_key_secret"),
@@ -232,6 +239,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("const", "HARD_MAX_REQUEST_TIMEOUT_MS"),
     ("const", "HARD_MAX_RETRIES"),
     ("const", "MAX_BUCKET_NAME_LEN"),
+    ("const", "MAX_DELETE_OBJECTS"),
     ("const", "MAX_ERROR_BODY_BYTES"),
     ("const", "MAX_ERROR_MESSAGE_CHARS"),
     ("const", "MAX_LIST_KEYS"),
@@ -338,6 +346,13 @@ fn assert_coverage_complete() {
 
 const EMPTY_LIST: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
 <ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"></ListBucketResult>";
+
+/// `DeleteObjects` 成功响应：两个 Deleted + 一个逐键 Error。
+const DELETE_RESULT: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
+<DeleteResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">\
+<Deleted><Key>e2e/a.txt</Key></Deleted>\
+<Deleted><Key>e2e/b.txt</Key></Deleted>\
+</DeleteResult>";
 
 fn serve_ok(bodies: Vec<&'static str>) -> (String, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("绑定本地端口必须成功");
@@ -1084,6 +1099,51 @@ async fn phase_client(endpoint: &str) {
     hit("fn", "S3Client::delete_object");
     client.delete_object(&key).await.expect("delete");
 
+    // ── 批量面：扇出 put/get + 协议级 delete_objects ──
+    hit("type", "BatchItem");
+    hit("const", "MAX_DELETE_OBJECTS");
+    assert_eq!(MAX_DELETE_OBJECTS, 1_000);
+    let batch_key = ObjectKey::new("e2e/b.txt").expect("合法键");
+    let items = [
+        (key.clone(), Bytes::from_static(b"one")),
+        (batch_key.clone(), Bytes::from_static(b"two")),
+    ];
+    hit("fn", "S3Client::put_objects");
+    let puts = client.put_objects(&items, &UploadOptions::default()).await;
+    assert_eq!(puts.len(), 2);
+    for item in &puts {
+        hit("field", "BatchItem::key");
+        hit("field", "BatchItem::result");
+        let _ = (&item.key, &item.result);
+        item.result.as_ref().expect("批量 put 必须成功");
+    }
+    hit("fn", "S3Client::get_objects");
+    let gets = client
+        .get_objects(
+            &[key.clone(), batch_key.clone()],
+            &DownloadOptions::default(),
+        )
+        .await;
+    assert_eq!(gets.len(), 2);
+    for item in &gets {
+        let (_, bytes) = item.result.as_ref().expect("批量 get 必须成功");
+        assert_eq!(&bytes[..], b"payload");
+    }
+    hit("fn", "S3Client::delete_objects");
+    let deleted = client
+        .delete_objects(&[key.clone(), batch_key.clone()])
+        .await
+        .expect("delete_objects");
+    hit("field", "DeleteObjectsResult::deleted");
+    hit("field", "DeleteObjectsResult::errors");
+    assert_eq!(deleted.deleted.len(), 2);
+    assert!(deleted.errors.is_empty());
+    let empty = client
+        .delete_objects(&[])
+        .await
+        .expect("空批量删除不发请求");
+    assert!(empty.deleted.is_empty() && empty.errors.is_empty());
+
     let inverted = match client
         .get_object(&key, &DownloadOptions::with_range(8, 1))
         .await
@@ -1118,8 +1178,23 @@ async fn e2e_public_api_offline_roundtrip() {
     let key = ObjectKey::new("e2e/a.txt").expect("合法键");
     phase_sign_presign_xml(&https, &key);
     phase_retry().await;
+    // 扇出请求并发到达，桩按 accept 顺序应答：put/get 槽位统一回 `payload`
+    // （PUT 忽略响应体，GET 需要它）；delete_objects 是串行最后一个请求。
     let (endpoint, handle) = serve_ok(vec![
-        "", "", "", "", "payload", "payload", "", EMPTY_LIST, "",
+        "",
+        "",
+        "",
+        "",
+        "payload",
+        "payload",
+        "",
+        EMPTY_LIST,
+        "",
+        "payload",
+        "payload",
+        "payload",
+        "payload",
+        DELETE_RESULT,
     ]);
     phase_client(&endpoint).await;
     let _ = handle.join();

@@ -44,8 +44,9 @@
 //! | --- | --- |
 //! | 错误 | [`OssError`]（`is_retryable`）、[`OssResult`] |
 //! | 配置 | [`OssConfig`]、[`OssConfigBuilder`]、`ENV_*`、`HARD_MAX_*` |
-//! | 客户端 | [`OssClient`]（`put_object` / `get_object` / `head_object` / `delete_object` / `list_objects` / multipart / `ping` / `health_check`） |
-//! | 连接池 | [`OssPool`]、[`OssHealth`]、[`OssPoolStats`] |
+//! | 客户端 | [`OssClient`]（`put_object` / `get_object` / `head_object` / `delete_object` / `list_objects` / `put_objects` / `get_objects` / `delete_objects` / multipart / `ping` / `health_check`） |
+//! | 连接池 | [`OssPool`]、[`OssHealth`]、[`OssPoolStats`]（批量方法同样委托数据面） |
+//! | 批量 | [`BatchItem`]、[`DeleteError`]、[`DeleteObjectsResult`]、`MAX_DELETE_OBJECTS` |
 //! | 签名 | [`sign_v1`]、[`authorization_header`]、[`canonicalized_resource`]、[`canonicalized_resource_with_subresources`]、[`split_parts`] |
 //! | 预签名 | [`presign_url`]、[`PresignOptions`] |
 //! | 凭据 | [`CredentialProvider`]、[`OssCredentials`]、[`StaticCredentialProvider`] |
@@ -84,8 +85,8 @@ mod sts;
 mod types;
 
 pub use client::{
-    LifecycleRule, LifecycleStatus, MultipartOrphanAudit, OssClient, MAX_MULTIPART_PARTS,
-    MAX_MULTIPART_PART_BYTES, MAX_OBJECT_KEY_BYTES, MIN_MULTIPART_PART_BYTES,
+    LifecycleRule, LifecycleStatus, MultipartOrphanAudit, OssClient, MAX_DELETE_OBJECTS,
+    MAX_MULTIPART_PARTS, MAX_MULTIPART_PART_BYTES, MAX_OBJECT_KEY_BYTES, MIN_MULTIPART_PART_BYTES,
     ORPHAN_AUDIT_CAPACITY,
 };
 pub use config::{
@@ -108,8 +109,8 @@ pub use sign::{
 };
 pub use sts::{sts_config_from_env, StsConfig, StsCredentialProvider};
 pub use types::{
-    byte_stream_from_bytes, ByteStream, DownloadOptions, ObjectKey, ObjectMeta, PutObjectOutput,
-    UploadOptions,
+    byte_stream_from_bytes, BatchItem, ByteStream, DeleteError, DeleteObjectsResult,
+    DownloadOptions, ObjectKey, ObjectMeta, PutObjectOutput, UploadOptions,
 };
 
 #[cfg(test)]

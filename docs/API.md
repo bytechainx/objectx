@@ -12,8 +12,9 @@
 | --- | --- | --- |
 | 错误 | `OssError`（`is_retryable`）、`OssResult` | thiserror 枚举；区分瞬时与永久故障 |
 | 配置 | `OssConfig`、`OssConfigBuilder`、`ENV_*`、`HARD_MAX_*` | `builder()` / `from_env()` / `from_toml()` / `validate()`；前缀 `FOUNDATIONX_OBJECTX_OSS_` |
-| 客户端 | `OssClient` | `put_object` / `get_object` / `head_object` / `delete_object` / `list_objects` / multipart / `put_bucket_lifecycle` / `ping` / `health_check` |
-| 连接池 | `OssPool`、`OssHealth`、`OssPoolStats` | 池化句柄、健康状态与统计 |
+| 客户端 | `OssClient` | `put_object` / `get_object` / `head_object` / `delete_object` / `list_objects` / `put_objects` / `get_objects` / `delete_objects` / multipart / `put_bucket_lifecycle` / `ping` / `health_check` |
+| 连接池 | `OssPool`、`OssHealth`、`OssPoolStats` | 池化句柄、健康状态与统计；批量方法同样委托数据面 |
+| 批量 | `BatchItem`、`DeleteError`、`DeleteObjectsResult`、`MAX_DELETE_OBJECTS` | `put_objects`/`get_objects` 扇出逐项成败、`delete_objects` 走 `DeleteMultipleObjects`（单次 ≤1000 键自动分块，逐键结果合并） |
 | 签名 | `sign_v1`、`authorization_header`、`canonicalized_resource`、`canonicalized_resource_with_subresources`、`split_parts` | OSS Signature V1 纯函数原语 |
 | 预签名 | `presign_url`、`presign_url_with_token`、`PresignOptions` | query-string 方式签名的临时 URL |
 | 凭据 | `CredentialProvider`、`OssCredentials`、`StaticCredentialProvider`、`StsCredentialProvider`、`StsConfig`、`sts_config_from_env` | 凭据轮换抽象与 STS `AssumeRole` 自动刷新 |
@@ -28,7 +29,8 @@
 | --- | --- | --- |
 | 配置 | `S3Config` / `S3ConfigBuilder` | `from_env`（前缀 `FOUNDATIONX_OBJECTX_S3_`）/ `from_toml` / `validate` / `builder` / `effective_endpoint` / `bucket_url` / `object_url` |
 | 端点 | `aws_endpoint_for_region` | AWS 官方区域端点推导 |
-| 客户端 | `S3Client` | `new`（同步）/ `connect`（异步，只校验构造）/ `connect_from_env` / `ping` / `health_check` + `put_object` / `put_object_stream` / `get_object` / `get_object_bytes` / `delete_object` / `head_object` / `list_objects_v2` |
+| 客户端 | `S3Client` | `new`（同步）/ `connect`（异步，只校验构造）/ `connect_from_env` / `ping` / `health_check` + `put_object` / `put_object_stream` / `get_object` / `get_object_bytes` / `delete_object` / `head_object` / `list_objects_v2` / `put_objects` / `get_objects` / `delete_objects` |
+| 批量 | `BatchItem`、`MAX_DELETE_OBJECTS` | `put_objects`/`get_objects` 扇出逐项成败、`delete_objects` 走 `DeleteObjects`（单次 ≤1000 键自动分块，`Content-MD5` 自动计算，逐键结果合并） |
 | 健康 | `S3Health` | `healthy` / `endpoint` / `bucket` / `latency_ms` |
 | 对象键 | `ObjectKey` | 已校验：非空、无前导 `/`、无 `..`、无控制字符、≤ 1024 字节 |
 | 数据形态 | `ObjectMeta` / `UploadOptions` / `DownloadOptions` / `ByteStream` / `byte_stream_from_bytes` | 元数据、读写选项与下载流 |
@@ -37,7 +39,7 @@
 | 重试 | `RetryConfig` / `with_retry` / `with_retry_deadline` / `backoff_delay` / `is_s3_retryable` | 指数退避 + 抖动，可加总 deadline |
 | SigV4 原语 | `sign_request` / `canonical_request` / `canonical_headers` / `canonical_query_string` / `canonical_uri_for_key` / `percent_encode` / `signing_key` / `hmac_sha256` / `sha256_hex` / `string_to_sign` / `credential_scope` / `date_stamp` / `authorization_header` | 纯函数，便于复用与验证；含 `UNSIGNED-PAYLOAD` 支持 |
 | XML | `parse_list_objects_v2` / `ListObjectsResult` / `build_delete_objects_body` / `parse_delete_objects` / `parse_error_code_message` | ListObjectsV2 / 批量删除 / 错误响应解析 |
-| 上界常量 | `MAX_ERROR_BODY_BYTES`（4096）/ `MAX_ERROR_MESSAGE_CHARS`（512）/ `MAX_LIST_KEYS`（1000）/ `HARD_MAX_*` | 资源与错误体截断上界 |
+| 上界常量 | `MAX_ERROR_BODY_BYTES`（4096）/ `MAX_ERROR_MESSAGE_CHARS`（512）/ `MAX_LIST_KEYS`（1000）/ `MAX_DELETE_OBJECTS`（1000）/ `HARD_MAX_*` | 资源与错误体截断上界 |
 
 ### 寻址风格
 
@@ -128,8 +130,8 @@ client.put_object(&ObjectKey::new("dir/object.txt")?, Bytes::from_static(b"hi"),
 
 ## 能力边界
 
-- 只做对象存储访问原语：对象 CRUD、流式上传/下载、multipart（`oss`）、预签名 URL、
-  健康检查；不含领域模型或业务编排。
+- 只做对象存储访问原语：对象 CRUD、批量读写删除（扇出逐项成败 + 协议级批量删除）、
+  流式上传/下载、multipart（`oss`）、预签名 URL、健康检查；不含领域模型或业务编排。
 - `connect` 只做校验与构造，不发网络请求；连通性用 `ping` 显式验证。
 - `s3` SigV4 为手写实现，以 AWS 官方 `aws-sig-v4-test-suite` 已知向量测试为准；
   不覆盖 SigV4a、chunked transfer 签名等扩展。

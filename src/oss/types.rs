@@ -166,6 +166,40 @@ impl DownloadOptions {
     }
 }
 
+/// 批量操作的逐项结果。
+///
+/// 批量扇出（`put_objects` / `get_objects`）按请求顺序返回一项一结果：
+/// 每个对象独立成败，`result` 为 `Ok` 时携带该对象的结果，`Err` 时携带
+/// 该对象的单次错误。批量删除 `delete_objects` 走 `DeleteMultipleObjects`
+/// 协议，不使用本类型。
+#[derive(Debug)]
+pub struct BatchItem<T> {
+    /// 请求中的对象 key。
+    pub key: String,
+    /// 该键的操作结果。
+    pub result: OssResult<T>,
+}
+
+/// `DeleteMultipleObjects` 的单条失败记录。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeleteError {
+    /// 失败的对象 key。
+    pub key: String,
+    /// OSS 错误码。
+    pub code: String,
+    /// OSS 错误消息。
+    pub message: String,
+}
+
+/// `DeleteMultipleObjects` 结果。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DeleteObjectsResult {
+    /// 已删除的对象 key。
+    pub deleted: Vec<String>,
+    /// 删除失败的记录。
+    pub errors: Vec<DeleteError>,
+}
+
 /// 健康检查结果。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OssHealth {

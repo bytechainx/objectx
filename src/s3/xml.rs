@@ -33,7 +33,7 @@ pub struct ListObjectsResult {
 }
 
 /// 批量删除的单条失败记录。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeleteError {
     /// 失败的对象键。
     pub key: String,
@@ -221,23 +221,13 @@ pub fn parse_delete_objects(xml: &str) -> S3Result<DeleteObjectsResult> {
                 match current.as_slice() {
                     ["DeleteResult", "Deleted", "Key"] => result.deleted.push(value.to_owned()),
                     ["DeleteResult", "Error", "Key"] => {
-                        pending
-                            .get_or_insert_with(|| DeleteError {
-                                key: String::new(),
-                                code: String::new(),
-                                message: String::new(),
-                            })
-                            .key = value.to_owned();
+                        pending.get_or_insert_with(DeleteError::default).key = value.to_owned();
                     }
                     ["DeleteResult", "Error", "Code"] => {
-                        if let Some(entry) = pending.as_mut() {
-                            entry.code = value.to_owned();
-                        }
+                        pending.get_or_insert_with(DeleteError::default).code = value.to_owned();
                     }
                     ["DeleteResult", "Error", "Message"] => {
-                        if let Some(entry) = pending.as_mut() {
-                            entry.message = value.to_owned();
-                        }
+                        pending.get_or_insert_with(DeleteError::default).message = value.to_owned();
                     }
                     ["DeleteResult", "Error"] => {
                         if let Some(entry) = pending.take() {
