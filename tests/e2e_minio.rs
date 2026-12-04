@@ -8,12 +8,14 @@
 //!
 //! **这不是真实 MinIO 实例资格证据。** 真连实例请使用 `tests/live_minio.rs`（`#[ignore]`）。
 
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::panic::AssertUnwindSafe;
 use std::time::Duration;
 
 use bytes::Bytes;
-use futures_util::StreamExt;
+use futures_util::{FutureExt, StreamExt};
 use objectx::minio::{
     MinioClient, MinioConfig, DEFAULT_ENDPOINT, DEFAULT_REGION, ENV_ACCESS_KEY_ID,
     ENV_ACCESS_KEY_SECRET, ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP, ENV_BUCKET,
@@ -23,6 +25,131 @@ use objectx::minio::{
 use objectx::s3::{
     byte_stream_from_bytes, DownloadOptions, ObjectKey, S3Error, UploadOptions, MAX_DELETE_OBJECTS,
 };
+
+use tokio::sync::{Mutex, MutexGuard};
+
+/// 由公开 API 核对器读取的 MinIO 声明。
+#[allow(dead_code, reason = "由外部核对器读取清单文本")]
+const E2E_MANIFEST: &[(&str, &str)] = &[
+    ("type", "MinioClient"),
+    ("fn", "MinioClient::config"),
+    ("fn", "MinioClient::connect"),
+    ("fn", "MinioClient::connect_from_env"),
+    ("fn", "MinioClient::delete_object"),
+    ("fn", "MinioClient::delete_objects"),
+    ("fn", "MinioClient::get_object"),
+    ("fn", "MinioClient::get_object_bytes"),
+    ("fn", "MinioClient::get_objects"),
+    ("fn", "MinioClient::head_object"),
+    ("fn", "MinioClient::health_check"),
+    ("fn", "MinioClient::list_objects_v2"),
+    ("fn", "MinioClient::new"),
+    ("fn", "MinioClient::ping"),
+    ("fn", "MinioClient::put_object"),
+    ("fn", "MinioClient::put_object_stream"),
+    ("fn", "MinioClient::put_objects"),
+    ("fn", "MinioClient::s3_client"),
+    ("type", "MinioConfig"),
+    ("fn", "MinioConfig::builder"),
+    ("fn", "MinioConfig::from_env"),
+    ("fn", "MinioConfig::from_toml"),
+    ("fn", "MinioConfig::into_s3_config"),
+    ("fn", "MinioConfig::s3_config"),
+    ("fn", "MinioConfig::validate"),
+    ("type", "MinioConfigBuilder"),
+    ("fn", "MinioConfigBuilder::access_key_id"),
+    ("fn", "MinioConfigBuilder::access_key_secret"),
+    ("fn", "MinioConfigBuilder::allow_unsigned_payload_over_http"),
+    ("fn", "MinioConfigBuilder::bucket"),
+    ("fn", "MinioConfigBuilder::build"),
+    ("fn", "MinioConfigBuilder::connect_timeout"),
+    ("fn", "MinioConfigBuilder::endpoint"),
+    ("fn", "MinioConfigBuilder::force_path_style"),
+    ("fn", "MinioConfigBuilder::max_in_flight"),
+    ("fn", "MinioConfigBuilder::max_retries"),
+    ("fn", "MinioConfigBuilder::region"),
+    ("fn", "MinioConfigBuilder::request_timeout"),
+    ("fn", "MinioConfigBuilder::session_token"),
+    ("fn", "MinioConfigBuilder::user_agent"),
+    ("const", "DEFAULT_ENDPOINT"),
+    ("const", "DEFAULT_REGION"),
+    ("const", "ENV_ACCESS_KEY_ID"),
+    ("const", "ENV_ACCESS_KEY_SECRET"),
+    ("const", "ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP"),
+    ("const", "ENV_BUCKET"),
+    ("const", "ENV_CONNECT_TIMEOUT_MS"),
+    ("const", "ENV_ENDPOINT"),
+    ("const", "ENV_FORCE_PATH_STYLE"),
+    ("const", "ENV_MAX_IN_FLIGHT"),
+    ("const", "ENV_MAX_RETRIES"),
+    ("const", "ENV_PREFIX"),
+    ("const", "ENV_REGION"),
+    ("const", "ENV_REQUEST_TIMEOUT_MS"),
+    ("const", "ENV_SESSION_TOKEN"),
+    ("const", "ENV_USER_AGENT"),
+];
+
+static ENV_LOCK: Mutex<()> = Mutex::const_new(());
+
+fn minio_env() -> impl Iterator<Item = (OsString, OsString)> {
+    std::env::vars_os()
+        .filter(|(name, _)| name.as_encoded_bytes().starts_with(ENV_PREFIX.as_bytes()))
+}
+
+struct EnvGuard {
+    previous: Vec<(OsString, OsString)>,
+    _lock: MutexGuard<'static, ()>,
+}
+
+impl EnvGuard {
+    async fn set(values: &[(&str, &str)]) -> Self {
+        let lock = ENV_LOCK.lock().await;
+        let guard = Self {
+            previous: minio_env().collect(),
+            _lock: lock,
+        };
+        for (name, _) in &guard.previous {
+            std::env::remove_var(name);
+        }
+        for (name, value) in values {
+            std::env::set_var(name, value);
+        }
+        guard
+    }
+}
+
+impl Drop for EnvGuard {
+    fn drop(&mut self) {
+        for (name, _) in minio_env() {
+            std::env::remove_var(name);
+        }
+        for (name, value) in &self.previous {
+            std::env::set_var(name, value);
+        }
+    }
+}
+
+#[tokio::test]
+async fn minio_env_guard_restores_on_unwind() {
+    let snapshot = || async {
+        let _lock = ENV_LOCK.lock().await;
+        minio_env().collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let previous = snapshot().await;
+    let result = AssertUnwindSafe(async {
+        let _guard = EnvGuard::set(&[(ENV_BUCKET, "e2e-unwind")]).await;
+        assert!(minio_env().eq([(OsString::from(ENV_BUCKET), OsString::from("e2e-unwind"))]));
+        panic!("验证环境变量守卫的展开路径");
+    })
+    .catch_unwind()
+    .await;
+    let panic = result.expect_err("用例应触发预设的 panic");
+    assert_eq!(
+        panic.downcast_ref::<&str>().copied(),
+        Some("验证环境变量守卫的展开路径")
+    );
+    assert!(snapshot().await == previous);
+}
 
 fn serve_responses(
     responses: Vec<(&'static str, &'static str)>,
@@ -48,8 +175,8 @@ fn serve_responses(
     (format!("http://{addr}"), handle)
 }
 
-#[test]
-fn e2e_minio_config_env_toml_and_validate() {
+#[tokio::test]
+async fn e2e_minio_config_env_toml_and_validate() {
     assert_eq!(DEFAULT_ENDPOINT, "http://localhost:9000");
     assert_eq!(DEFAULT_REGION, "us-east-1");
     assert_eq!(ENV_PREFIX, "FOUNDATIONX_OBJECTX_MINIO_");
@@ -79,6 +206,10 @@ fn e2e_minio_config_env_toml_and_validate() {
     assert!(matches!(parsed.validate(), Err(S3Error::Config(_))));
 
     let cfg = MinioConfig::builder()
+        .endpoint("http://127.0.0.1:9000")
+        .region("us-west-2")
+        .force_path_style(false)
+        .session_token("e2e-builder-token")
         .bucket("e2e-minio")
         .access_key_id("minioadmin")
         .access_key_secret("minio-secret")
@@ -93,9 +224,15 @@ fn e2e_minio_config_env_toml_and_validate() {
     cfg.validate().expect("完整配置校验必须通过");
     let rendered = format!("{cfg:?}");
     assert!(!rendered.contains("minio-secret"), "{rendered}");
-    assert_eq!(cfg.s3_config().user_agent, "objectx-minio-e2e/1");
+    let client = MinioClient::connect(cfg.clone())
+        .await
+        .expect("从显式配置构造客户端");
+    assert_eq!(client.config().user_agent, "objectx-minio-e2e/1");
     let inner = cfg.into_s3_config();
     assert_eq!(inner.bucket, "e2e-minio");
+    assert_eq!(inner.region, "us-west-2");
+    assert!(!inner.force_path_style);
+    assert!(inner.session_token.as_deref() == Some("e2e-builder-token"));
 }
 
 #[tokio::test]
@@ -119,18 +256,30 @@ async fn e2e_minio_client_full_offline_roundtrip() {
         ("HTTP/1.1 200 OK", del_xml),
     ]);
 
-    let cfg = MinioConfig::builder()
-        .endpoint(&endpoint)
-        .bucket("e2e-minio")
-        .access_key_id("minioadmin")
-        .access_key_secret("minioadmin")
-        .allow_unsigned_payload_over_http(true)
-        .max_in_flight(1)
-        .max_retries(1)
-        .build()
-        .expect("config");
-
-    let client = MinioClient::connect(cfg).await.expect("connect");
+    let client = {
+        let _env = EnvGuard::set(&[
+            (ENV_ENDPOINT, endpoint.as_str()),
+            (ENV_BUCKET, "e2e-minio"),
+            (ENV_ACCESS_KEY_ID, "e2e-id"),
+            (ENV_ACCESS_KEY_SECRET, "e2e-secret"),
+            (ENV_REGION, "us-west-2"),
+            (ENV_SESSION_TOKEN, "e2e-env-token"),
+            (ENV_FORCE_PATH_STYLE, "true"),
+            (ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP, "true"),
+            (ENV_MAX_IN_FLIGHT, "1"),
+            (ENV_MAX_RETRIES, "1"),
+            (ENV_REQUEST_TIMEOUT_MS, "2000"),
+        ])
+        .await;
+        MinioClient::connect_from_env()
+            .await
+            .expect("从环境构造客户端")
+    };
+    let config = client.config();
+    assert_eq!(config.endpoint.as_deref(), Some(endpoint.as_str()));
+    assert_eq!(config.region, "us-west-2");
+    assert!(config.force_path_style);
+    assert!(config.session_token.as_deref() == Some("e2e-env-token"));
     assert_eq!(client.config().bucket, "e2e-minio");
     assert_eq!(client.s3_client().config().bucket, "e2e-minio");
 
