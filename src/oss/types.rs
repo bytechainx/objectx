@@ -181,7 +181,7 @@ pub struct BatchItem<T> {
 }
 
 /// `DeleteMultipleObjects` 的单条失败记录。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeleteError {
     /// 失败的对象 key。
     pub key: String,

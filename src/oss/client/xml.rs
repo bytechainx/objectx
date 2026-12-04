@@ -66,23 +66,13 @@ pub(crate) fn parse_delete_result(xml: &str) -> OssResult<DeleteObjectsResult> {
                 match current.as_slice() {
                     ["DeleteResult", "Deleted", "Key"] => result.deleted.push(value.to_owned()),
                     ["DeleteResult", "Error", "Key"] => {
-                        pending
-                            .get_or_insert_with(|| DeleteError {
-                                key: String::new(),
-                                code: String::new(),
-                                message: String::new(),
-                            })
-                            .key = value.to_owned();
+                        pending.get_or_insert_with(DeleteError::default).key = value.to_owned();
                     }
                     ["DeleteResult", "Error", "Code"] => {
-                        if let Some(entry) = pending.as_mut() {
-                            entry.code = value.to_owned();
-                        }
+                        pending.get_or_insert_with(DeleteError::default).code = value.to_owned();
                     }
                     ["DeleteResult", "Error", "Message"] => {
-                        if let Some(entry) = pending.as_mut() {
-                            entry.message = value.to_owned();
-                        }
+                        pending.get_or_insert_with(DeleteError::default).message = value.to_owned();
                     }
                     ["DeleteResult", "Error"] => {
                         if let Some(entry) = pending.take() {

@@ -610,18 +610,23 @@ operation_deadline_ms = 4000
             "<DeleteResult>\
 <Deleted><Key>a.txt</Key></Deleted>\
 <Error><Key>b.txt</Key><Code>AccessDenied</Code><Message>denied</Message></Error>\
+<Error><Code>InternalError</Code><Message>boom</Message><Key>c.txt</Key></Error>\
 </DeleteResult>",
             1,
         );
         let client = loopback_client(&endpoint);
         let result = client
-            .delete_objects(&["a.txt", "b.txt"])
+            .delete_objects(&["a.txt", "b.txt", "c.txt"])
             .await
             .expect("DeleteMultipleObjects 必须成功");
         assert_eq!(result.deleted, vec!["a.txt"]);
-        assert_eq!(result.errors.len(), 1);
+        assert_eq!(result.errors.len(), 2);
         assert_eq!(result.errors[0].key, "b.txt");
         assert_eq!(result.errors[0].code, "AccessDenied");
+        // `<Error>` 内字段顺序不固定：Code/Message 先于 Key 也必须合并完整。
+        assert_eq!(result.errors[1].key, "c.txt");
+        assert_eq!(result.errors[1].code, "InternalError");
+        assert_eq!(result.errors[1].message, "boom");
 
         let request = captured.lock().expect("捕获锁").join("\n").to_lowercase();
         assert!(request.contains("post /?delete"), "{request}");

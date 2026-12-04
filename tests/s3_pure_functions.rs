@@ -117,6 +117,14 @@ fn builds_and_parses_delete_objects_documents() {
     assert_eq!(parsed.errors.len(), 1);
     assert_eq!(parsed.errors[0].code, "AccessDenied");
     assert_eq!(parsed.errors[0].message, "Access Denied");
+
+    // `<Error>` 内字段顺序不固定：Code/Message 先于 Key 出现也必须合并完整。
+    let reordered = r#"<DeleteResult><Error><Code>InternalError</Code><Message>boom</Message><Key>d.txt</Key></Error></DeleteResult>"#;
+    let parsed = parse_delete_objects(reordered).expect("解析成功");
+    assert_eq!(parsed.errors.len(), 1);
+    assert_eq!(parsed.errors[0].key, "d.txt");
+    assert_eq!(parsed.errors[0].code, "InternalError");
+    assert_eq!(parsed.errors[0].message, "boom");
 }
 
 #[test]
