@@ -24,6 +24,66 @@ use objectx::s3::{
     byte_stream_from_bytes, DownloadOptions, ObjectKey, S3Error, UploadOptions, MAX_DELETE_OBJECTS,
 };
 
+/// 由公开 API 核对器读取的 MinIO 声明。
+const E2E_MANIFEST: &[(&str, &str)] = &[
+    ("type", "MinioClient"),
+    ("fn", "MinioClient::config"),
+    ("fn", "MinioClient::connect"),
+    ("fn", "MinioClient::connect_from_env"),
+    ("fn", "MinioClient::delete_object"),
+    ("fn", "MinioClient::delete_objects"),
+    ("fn", "MinioClient::get_object"),
+    ("fn", "MinioClient::get_object_bytes"),
+    ("fn", "MinioClient::get_objects"),
+    ("fn", "MinioClient::head_object"),
+    ("fn", "MinioClient::health_check"),
+    ("fn", "MinioClient::list_objects_v2"),
+    ("fn", "MinioClient::new"),
+    ("fn", "MinioClient::ping"),
+    ("fn", "MinioClient::put_object"),
+    ("fn", "MinioClient::put_object_stream"),
+    ("fn", "MinioClient::put_objects"),
+    ("fn", "MinioClient::s3_client"),
+    ("type", "MinioConfig"),
+    ("fn", "MinioConfig::builder"),
+    ("fn", "MinioConfig::from_env"),
+    ("fn", "MinioConfig::from_toml"),
+    ("fn", "MinioConfig::into_s3_config"),
+    ("fn", "MinioConfig::s3_config"),
+    ("fn", "MinioConfig::validate"),
+    ("type", "MinioConfigBuilder"),
+    ("fn", "MinioConfigBuilder::access_key_id"),
+    ("fn", "MinioConfigBuilder::access_key_secret"),
+    ("fn", "MinioConfigBuilder::allow_unsigned_payload_over_http"),
+    ("fn", "MinioConfigBuilder::bucket"),
+    ("fn", "MinioConfigBuilder::build"),
+    ("fn", "MinioConfigBuilder::connect_timeout"),
+    ("fn", "MinioConfigBuilder::endpoint"),
+    ("fn", "MinioConfigBuilder::force_path_style"),
+    ("fn", "MinioConfigBuilder::max_in_flight"),
+    ("fn", "MinioConfigBuilder::max_retries"),
+    ("fn", "MinioConfigBuilder::region"),
+    ("fn", "MinioConfigBuilder::request_timeout"),
+    ("fn", "MinioConfigBuilder::session_token"),
+    ("fn", "MinioConfigBuilder::user_agent"),
+    ("const", "DEFAULT_ENDPOINT"),
+    ("const", "DEFAULT_REGION"),
+    ("const", "ENV_ACCESS_KEY_ID"),
+    ("const", "ENV_ACCESS_KEY_SECRET"),
+    ("const", "ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP"),
+    ("const", "ENV_BUCKET"),
+    ("const", "ENV_CONNECT_TIMEOUT_MS"),
+    ("const", "ENV_ENDPOINT"),
+    ("const", "ENV_FORCE_PATH_STYLE"),
+    ("const", "ENV_MAX_IN_FLIGHT"),
+    ("const", "ENV_MAX_RETRIES"),
+    ("const", "ENV_PREFIX"),
+    ("const", "ENV_REGION"),
+    ("const", "ENV_REQUEST_TIMEOUT_MS"),
+    ("const", "ENV_SESSION_TOKEN"),
+    ("const", "ENV_USER_AGENT"),
+];
+
 fn serve_responses(
     responses: Vec<(&'static str, &'static str)>,
 ) -> (String, std::thread::JoinHandle<()>) {
@@ -50,6 +110,7 @@ fn serve_responses(
 
 #[test]
 fn e2e_minio_config_env_toml_and_validate() {
+    assert!(!E2E_MANIFEST.is_empty());
     assert_eq!(DEFAULT_ENDPOINT, "http://localhost:9000");
     assert_eq!(DEFAULT_REGION, "us-east-1");
     assert_eq!(ENV_PREFIX, "FOUNDATIONX_OBJECTX_MINIO_");
@@ -79,6 +140,10 @@ fn e2e_minio_config_env_toml_and_validate() {
     assert!(matches!(parsed.validate(), Err(S3Error::Config(_))));
 
     let cfg = MinioConfig::builder()
+        .endpoint("http://127.0.0.1:9000")
+        .region("us-west-2")
+        .force_path_style(false)
+        .session_token("e2e-builder-token")
         .bucket("e2e-minio")
         .access_key_id("minioadmin")
         .access_key_secret("minio-secret")
@@ -96,6 +161,9 @@ fn e2e_minio_config_env_toml_and_validate() {
     assert_eq!(cfg.s3_config().user_agent, "objectx-minio-e2e/1");
     let inner = cfg.into_s3_config();
     assert_eq!(inner.bucket, "e2e-minio");
+    assert_eq!(inner.region, "us-west-2");
+    assert!(!inner.force_path_style);
+    assert!(inner.session_token.as_deref() == Some("e2e-builder-token"));
 }
 
 #[tokio::test]
@@ -119,18 +187,36 @@ async fn e2e_minio_client_full_offline_roundtrip() {
         ("HTTP/1.1 200 OK", del_xml),
     ]);
 
-    let cfg = MinioConfig::builder()
-        .endpoint(&endpoint)
-        .bucket("e2e-minio")
-        .access_key_id("minioadmin")
-        .access_key_secret("minioadmin")
-        .allow_unsigned_payload_over_http(true)
-        .max_in_flight(1)
-        .max_retries(1)
-        .build()
-        .expect("config");
+    // 本测试进程中只有这个用例读取 MinIO 环境变量。
+    for (name, _) in
+        std::env::vars_os().filter(|(name, _)| name.to_string_lossy().starts_with(ENV_PREFIX))
+    {
+        std::env::remove_var(name);
+    }
+    for (name, value) in [
+        (ENV_ENDPOINT, endpoint.as_str()),
+        (ENV_BUCKET, "e2e-minio"),
+        (ENV_ACCESS_KEY_ID, "e2e-id"),
+        (ENV_ACCESS_KEY_SECRET, "e2e-secret"),
+        (ENV_REGION, "us-west-2"),
+        (ENV_SESSION_TOKEN, "e2e-env-token"),
+        (ENV_FORCE_PATH_STYLE, "true"),
+        (ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP, "true"),
+        (ENV_MAX_IN_FLIGHT, "1"),
+        (ENV_MAX_RETRIES, "1"),
+        (ENV_REQUEST_TIMEOUT_MS, "2000"),
+    ] {
+        std::env::set_var(name, value);
+    }
 
-    let client = MinioClient::connect(cfg).await.expect("connect");
+    let client = MinioClient::connect_from_env()
+        .await
+        .expect("从环境构造客户端");
+    let config = client.config();
+    assert_eq!(config.endpoint.as_deref(), Some(endpoint.as_str()));
+    assert_eq!(config.region, "us-west-2");
+    assert!(config.force_path_style);
+    assert!(config.session_token.as_deref() == Some("e2e-env-token"));
     assert_eq!(client.config().bucket, "e2e-minio");
     assert_eq!(client.s3_client().config().bucket, "e2e-minio");
 

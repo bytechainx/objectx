@@ -27,16 +27,27 @@ use objectx::oss::{
     with_retry_deadline, with_retry_default, BatchItem, CredentialProvider, DeleteError,
     DeleteObjectsResult, DownloadOptions, LifecycleRule, LifecycleStatus, ObjectKey, ObjectMeta,
     OssClient, OssConfig, OssCredentials, OssError, OssPool, OssPoolStats, PresignOptions,
-    RetryConfig, StaticCredentialProvider, StsConfig, StsCredentialProvider, UploadOptions,
-    ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET, ENV_ACQUIRE_TIMEOUT_MS, ENV_BUCKET, ENV_ENDPOINT,
-    ENV_MAX_BUFFER_BYTES, ENV_MAX_ERROR_BODY_BYTES, ENV_MAX_IN_FLIGHT, ENV_MAX_OBJECT_BYTES,
-    ENV_OPERATION_DEADLINE_MS, ENV_REGION, ENV_REQUEST_TIMEOUT_MS, HARD_MAX_BUFFER_BYTES,
-    HARD_MAX_ERROR_BODY_BYTES, HARD_MAX_IN_FLIGHT, HARD_MAX_OBJECT_BYTES, MAX_DELETE_OBJECTS,
-    MAX_MULTIPART_PARTS, MAX_MULTIPART_PART_BYTES, MAX_OBJECT_KEY_BYTES, MAX_RETRY_ATTEMPTS,
-    MIN_MULTIPART_PART_BYTES, ORPHAN_AUDIT_CAPACITY,
+    PutObjectOutput, RetryConfig, StaticCredentialProvider, StsConfig, StsCredentialProvider,
+    UploadOptions, ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET, ENV_ACQUIRE_TIMEOUT_MS, ENV_BUCKET,
+    ENV_ENDPOINT, ENV_MAX_BUFFER_BYTES, ENV_MAX_ERROR_BODY_BYTES, ENV_MAX_IN_FLIGHT,
+    ENV_MAX_OBJECT_BYTES, ENV_OPERATION_DEADLINE_MS, ENV_REGION, ENV_REQUEST_TIMEOUT_MS,
+    ENV_STS_DURATION_SECONDS, ENV_STS_ENDPOINT, ENV_STS_ROLE_ARN, ENV_STS_SESSION_NAME,
+    HARD_MAX_BUFFER_BYTES, HARD_MAX_ERROR_BODY_BYTES, HARD_MAX_IN_FLIGHT, HARD_MAX_OBJECT_BYTES,
+    MAX_DELETE_OBJECTS, MAX_MULTIPART_PARTS, MAX_MULTIPART_PART_BYTES, MAX_OBJECT_KEY_BYTES,
+    MAX_RETRY_ATTEMPTS, MIN_MULTIPART_PART_BYTES, ORPHAN_AUDIT_CAPACITY,
 };
 
 const E2E_MANIFEST: &[(&str, &str)] = &[
+    ("fn", "OssClient::put_object_with"),
+    ("fn", "OssPool::put_object_with"),
+    ("type", "PutObjectOutput"),
+    ("field", "PutObjectOutput::etag"),
+    ("field", "PutObjectOutput::version_id"),
+    ("field", "UploadOptions::forbid_overwrite"),
+    ("const", "ENV_STS_DURATION_SECONDS"),
+    ("const", "ENV_STS_ENDPOINT"),
+    ("const", "ENV_STS_ROLE_ARN"),
+    ("const", "ENV_STS_SESSION_NAME"),
     ("type", "BatchItem"),
     ("field", "BatchItem::key"),
     ("field", "BatchItem::result"),
@@ -812,6 +823,41 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         hit("fn", "MultipartOrphanAudit::upload_id");
     }
 
+    let (endpoint, handle) = serve_scripted(vec![
+        "HTTP/1.1 200 OK\r\netag: \"etag-e2e\"\r\nx-oss-version-id: v1\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_owned(),
+        "HTTP/1.1 409 Conflict\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_owned(),
+    ]);
+    let mut upload_config = config.clone();
+    upload_config.endpoint = endpoint;
+    let upload_client = OssClient::new(upload_config.clone()).expect("构造 OSS 客户端");
+    let upload_pool = OssPool::new(upload_config).expect("构造 OSS 客户端池");
+    let options = UploadOptions {
+        forbid_overwrite: true,
+        ..UploadOptions::default()
+    };
+    let result: PutObjectOutput = upload_client
+        .put_object_with("upload-key", Bytes::from_static(b"x"), &options)
+        .await
+        .expect("上传应返回回执");
+    assert_eq!(result.etag.as_deref(), Some("etag-e2e"));
+    assert_eq!(result.version_id.as_deref(), Some("v1"));
+    assert!(matches!(
+        upload_pool
+            .put_object_with("upload-key", Bytes::from_static(b"y"), &options)
+            .await,
+        Err(OssError::Backend(_))
+    ));
+    assert_eq!(
+        handle.join().expect("上传桩线程"),
+        vec![("PUT /upload-key HTTP/1.1".to_owned(), true); 2]
+    );
+    hit("fn", "OssClient::put_object_with");
+    hit("fn", "OssPool::put_object_with");
+    hit("type", "PutObjectOutput");
+    hit("field", "PutObjectOutput::etag");
+    hit("field", "PutObjectOutput::version_id");
+    hit("field", "UploadOptions::forbid_overwrite");
+
     // 其余公开类型别名与 trait：以类型位置引用即登记（llvm-cov 只计 fn 执行）。
     hit("type", "ByteStream");
     hit("type", "CredentialProvider");
@@ -1017,8 +1063,46 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     )
     .expect("带 token 的 presign 必须成功");
 
-    hit("fn", "sts_config_from_env");
-    let _ = sts_config_from_env();
+    {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let values = [
+            (
+                "ENV_STS_ENDPOINT",
+                ENV_STS_ENDPOINT,
+                "https://sts.example.com",
+            ),
+            (
+                "ENV_STS_ROLE_ARN",
+                ENV_STS_ROLE_ARN,
+                "acs:ram::123456789012:role/e2e",
+            ),
+            ("ENV_STS_SESSION_NAME", ENV_STS_SESSION_NAME, "e2e-sts"),
+            ("ENV_STS_DURATION_SECONDS", ENV_STS_DURATION_SECONDS, "900"),
+        ];
+        let previous = values.map(|(id, name, value)| {
+            assert_eq!(
+                name.strip_prefix("FOUNDATIONX_OBJECTX_OSS_"),
+                id.strip_prefix("ENV_")
+            );
+            hit("const", id);
+            let old = std::env::var_os(name);
+            std::env::set_var(name, value);
+            (name, old)
+        });
+        let parsed = sts_config_from_env();
+        for (name, old) in previous {
+            match old {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+        let parsed = parsed.expect("STS 环境配置应有效");
+        assert_eq!(parsed.endpoint, values[0].2);
+        assert_eq!(parsed.role_arn, values[1].2);
+        assert_eq!(parsed.role_session_name, values[2].2);
+        assert_eq!(parsed.duration_seconds, 900);
+        hit("fn", "sts_config_from_env");
+    }
 
     hit("type", "StsConfig");
     hit("field", "StsConfig::endpoint");
@@ -1182,7 +1266,9 @@ fn bind_same_port(addrs: &[SocketAddr]) -> (Vec<TcpListener>, u16) {
 /// 解析地址：它与 `localhost` 的解析集可能不同（地址家族、个数），绑错集合会出现
 /// 「连上了别的用例的桩」或「目标地址未监听」的偶发失败（2026-11-16 GitLab CI 实测
 /// `demo-bucket.localhost` 连接失败、桩收 0 请求）。
-fn serve_scripted(responses: Vec<String>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+fn serve_scripted(
+    responses: Vec<String>,
+) -> (String, std::thread::JoinHandle<Vec<(String, bool)>>) {
     let resolved = resolve_client_host();
     let (listeners, port) = bind_same_port(&resolved);
     for listener in &listeners {
@@ -1191,7 +1277,7 @@ fn serve_scripted(responses: Vec<String>) -> (String, std::thread::JoinHandle<Ve
 
     let expected = responses.len();
     let handle = std::thread::spawn(move || {
-        let mut lines: Vec<String> = Vec::new();
+        let mut lines = Vec::new();
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         'outer: while lines.len() < expected && std::time::Instant::now() < deadline {
             let mut progressed = false;
@@ -1206,7 +1292,12 @@ fn serve_scripted(responses: Vec<String>) -> (String, std::thread::JoinHandle<Ve
                         let mut buf = [0_u8; 8192];
                         let read = stream.read(&mut buf).unwrap_or(0);
                         let text = String::from_utf8_lossy(&buf[..read]).to_string();
-                        lines.push(text.lines().next().unwrap_or_default().to_owned());
+                        lines.push((
+                            text.lines().next().unwrap_or_default().to_owned(),
+                            text.lines().any(|line| {
+                                line.eq_ignore_ascii_case("x-oss-forbid-overwrite: true")
+                            }),
+                        ));
                         let _ = stream.write_all(responses[lines.len() - 1].as_bytes());
                         let _ = stream.flush();
                     }
