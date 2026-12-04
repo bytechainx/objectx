@@ -14,7 +14,8 @@
 //! 凭据只从 `FOUNDATIONX_OBJECTX_OSS_*` 读取，不硬编码。
 
 use std::collections::BTreeSet;
-use std::io::{Error as IoError, ErrorKind, Read, Write};
+use std::ffi::OsString;
+use std::io::{self, Error as IoError, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, ToSocketAddrs};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -355,6 +356,29 @@ fn unreachable_config() -> OssConfig {
 }
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
+
+struct StsEnvGuard([(&'static str, Option<OsString>); 4]);
+
+impl StsEnvGuard {
+    fn set(values: [(&'static str, &str); 4]) -> Self {
+        let guard = Self(values.map(|(name, _)| (name, std::env::var_os(name))));
+        for (name, value) in values {
+            std::env::set_var(name, value);
+        }
+        guard
+    }
+}
+
+impl Drop for StsEnvGuard {
+    fn drop(&mut self) {
+        for (name, value) in &self.0 {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+    }
+}
 
 fn clear_oss_env() {
     for key in [
@@ -812,7 +836,10 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         let _ = orphan_client
             .put_object_multipart("orphan-key", Bytes::from_static(b"x"), 1)
             .await;
-        let _ = handle.join();
+        handle
+            .join()
+            .expect("分片桩线程")
+            .expect("分片桩应完成应答");
         let audits = orphan_client.multipart_orphan_audits();
         assert!(!audits.is_empty(), "abort 失败后必须登记 orphan 审计");
         for audit in &audits {
@@ -835,20 +862,25 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         forbid_overwrite: true,
         ..UploadOptions::default()
     };
-    let result: PutObjectOutput = upload_client
+    let result = upload_client
         .put_object_with("upload-key", Bytes::from_static(b"x"), &options)
-        .await
-        .expect("上传应返回回执");
+        .await;
+    let conflict = upload_pool
+        .put_object_with("upload-key", Bytes::from_static(b"y"), &options)
+        .await;
+    let requests = handle
+        .join()
+        .expect("上传桩线程")
+        .expect("上传桩应完成应答");
+    let result: PutObjectOutput = result.expect("上传应返回回执");
     assert_eq!(result.etag.as_deref(), Some("etag-e2e"));
     assert_eq!(result.version_id.as_deref(), Some("v1"));
     assert!(matches!(
-        upload_pool
-            .put_object_with("upload-key", Bytes::from_static(b"y"), &options)
-            .await,
-        Err(OssError::Backend(_))
+        conflict,
+        Err(OssError::Backend(message)) if message.contains(" status=409 Conflict ")
     ));
     assert_eq!(
-        handle.join().expect("上传桩线程"),
+        requests,
         vec![("PUT /upload-key HTTP/1.1".to_owned(), true); 2]
     );
     hit("fn", "OssClient::put_object_with");
@@ -1079,24 +1111,15 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
             ("ENV_STS_SESSION_NAME", ENV_STS_SESSION_NAME, "e2e-sts"),
             ("ENV_STS_DURATION_SECONDS", ENV_STS_DURATION_SECONDS, "900"),
         ];
-        let previous = values.map(|(id, name, value)| {
+        for (id, name, _) in values {
             assert_eq!(
                 name.strip_prefix("FOUNDATIONX_OBJECTX_OSS_"),
                 id.strip_prefix("ENV_")
             );
             hit("const", id);
-            let old = std::env::var_os(name);
-            std::env::set_var(name, value);
-            (name, old)
-        });
-        let parsed = sts_config_from_env();
-        for (name, old) in previous {
-            match old {
-                Some(value) => std::env::set_var(name, value),
-                None => std::env::remove_var(name),
-            }
         }
-        let parsed = parsed.expect("STS 环境配置应有效");
+        let _env = StsEnvGuard::set(values.map(|(_, name, value)| (name, value)));
+        let parsed = sts_config_from_env().expect("STS 环境配置应有效");
         assert_eq!(parsed.endpoint, values[0].2);
         assert_eq!(parsed.role_arn, values[1].2);
         assert_eq!(parsed.role_session_name, values[2].2);
@@ -1259,57 +1282,109 @@ fn bind_same_port(addrs: &[SocketAddr]) -> (Vec<TcpListener>, u16) {
     panic!("无法在同一端口绑齐 {addrs:?}");
 }
 
-/// 脚本化 HTTP 桩：按 `responses` 顺序应答，返回 endpoint 与「收到的请求行」句柄。
-/// 复用 `tests/multipart_flow.rs` 的解析/补绑逻辑（本机 `localhost` 可能给 `::1`）。
-///
-/// 桩必须绑定**客户端实际连接的主机名**（`{bucket}.localhost`，虚拟主机风格）的全部
-/// 解析地址：它与 `localhost` 的解析集可能不同（地址家族、个数），绑错集合会出现
-/// 「连上了别的用例的桩」或「目标地址未监听」的偶发失败（2026-11-16 GitLab CI 实测
-/// `demo-bucket.localhost` 连接失败、桩收 0 请求）。
-fn serve_scripted(
-    responses: Vec<String>,
-) -> (String, std::thread::JoinHandle<Vec<(String, bool)>>) {
+const MAX_REQUEST_HEAD_BYTES: usize = 16 * 1024;
+
+fn read_request_head(mut stream: impl Read) -> io::Result<(String, bool)> {
+    let mut bytes = [0; MAX_REQUEST_HEAD_BYTES];
+    let mut used = 0;
+    while used < bytes.len() {
+        let read = stream.read(&mut bytes[used..])?;
+        if read == 0 {
+            return Err(IoError::new(
+                ErrorKind::UnexpectedEof,
+                "HTTP 请求头提前结束",
+            ));
+        }
+        let search_start = used.saturating_sub(3);
+        used += read;
+        if let Some(end) = bytes[search_start..used]
+            .windows(4)
+            .position(|part| part == b"\r\n\r\n")
+        {
+            let text = String::from_utf8_lossy(&bytes[..search_start + end]);
+            let mut lines = text.split("\r\n");
+            let request = lines.next().unwrap_or_default().to_owned();
+            let forbid_overwrite =
+                lines
+                    .filter_map(|line| line.split_once(':'))
+                    .any(|(name, value)| {
+                        name.eq_ignore_ascii_case("x-oss-forbid-overwrite")
+                            && value.trim().eq_ignore_ascii_case("true")
+                    });
+            return Ok((request, forbid_overwrite));
+        }
+    }
+    Err(IoError::new(
+        ErrorKind::InvalidData,
+        "HTTP 请求头超过 16 KiB",
+    ))
+}
+
+#[test]
+fn scripted_request_head_handles_fragmentation_and_errors() {
+    let first = b"PUT /upload-key HTTP/1.1\r\nX-OSS-Forbid".as_slice();
+    let second = b"-Overwrite: true\r\n\r".as_slice();
+    let third = b"\nbody".as_slice();
+    assert_eq!(
+        read_request_head(first.chain(second).chain(third)).expect("应读齐拆分的请求头"),
+        ("PUT /upload-key HTTP/1.1".to_owned(), true)
+    );
+
+    let body = b"PUT /upload-key HTTP/1.1\r\n\r\nx-oss-forbid-overwrite: true";
+    assert!(!read_request_head(body.as_slice()).expect("应忽略请求体").1);
+    assert_eq!(
+        read_request_head(first).expect_err("应拒绝提前结束").kind(),
+        ErrorKind::UnexpectedEof
+    );
+    assert_eq!(
+        read_request_head([b'x'; MAX_REQUEST_HEAD_BYTES].as_slice())
+            .expect_err("应拒绝超限请求头")
+            .kind(),
+        ErrorKind::InvalidData
+    );
+}
+
+type ScriptedRequests = io::Result<Vec<(String, bool)>>;
+
+/// 按脚本顺序应答，返回请求行和覆盖保护标志。
+/// 桩须绑定 `{bucket}.localhost` 的全部解析地址，地址集可能与 `localhost` 不同。
+fn serve_scripted(responses: Vec<String>) -> (String, std::thread::JoinHandle<ScriptedRequests>) {
     let resolved = resolve_client_host();
     let (listeners, port) = bind_same_port(&resolved);
     for listener in &listeners {
-        let _ = listener.set_nonblocking(true);
+        listener.set_nonblocking(true).expect("应启用非阻塞监听");
     }
 
     let expected = responses.len();
     let handle = std::thread::spawn(move || {
-        let mut lines = Vec::new();
+        let mut requests = Vec::new();
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
-        'outer: while lines.len() < expected && std::time::Instant::now() < deadline {
+        'outer: while requests.len() < expected {
+            if std::time::Instant::now() >= deadline {
+                return Err(IoError::new(ErrorKind::TimedOut, "HTTP 桩等待请求超时"));
+            }
             let mut progressed = false;
             for listener in &listeners {
-                if lines.len() >= expected {
+                if requests.len() >= expected {
                     break 'outer;
                 }
                 match listener.accept() {
                     Ok((mut stream, _)) => {
                         progressed = true;
-                        let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-                        let mut buf = [0_u8; 8192];
-                        let read = stream.read(&mut buf).unwrap_or(0);
-                        let text = String::from_utf8_lossy(&buf[..read]).to_string();
-                        lines.push((
-                            text.lines().next().unwrap_or_default().to_owned(),
-                            text.lines().any(|line| {
-                                line.eq_ignore_ascii_case("x-oss-forbid-overwrite: true")
-                            }),
-                        ));
-                        let _ = stream.write_all(responses[lines.len() - 1].as_bytes());
-                        let _ = stream.flush();
+                        stream.set_read_timeout(Some(Duration::from_millis(500)))?;
+                        let request = read_request_head(&mut stream)?;
+                        stream.write_all(responses[requests.len()].as_bytes())?;
+                        requests.push(request);
                     }
-                    Err(ref error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
-                    Err(_) => {}
+                    Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+                    Err(error) => return Err(error),
                 }
             }
             if !progressed {
                 std::thread::sleep(Duration::from_millis(5));
             }
         }
-        lines
+        Ok(requests)
     });
     (format!("http://localhost:{port}"), handle)
 }
