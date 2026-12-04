@@ -11,11 +11,11 @@
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::{Mutex, MutexGuard};
+use std::panic::AssertUnwindSafe;
 use std::time::Duration;
 
 use bytes::Bytes;
-use futures_util::StreamExt;
+use futures_util::{FutureExt, StreamExt};
 use objectx::minio::{
     MinioClient, MinioConfig, DEFAULT_ENDPOINT, DEFAULT_REGION, ENV_ACCESS_KEY_ID,
     ENV_ACCESS_KEY_SECRET, ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP, ENV_BUCKET,
@@ -25,6 +25,8 @@ use objectx::minio::{
 use objectx::s3::{
     byte_stream_from_bytes, DownloadOptions, ObjectKey, S3Error, UploadOptions, MAX_DELETE_OBJECTS,
 };
+
+use tokio::sync::{Mutex, MutexGuard};
 
 /// 由公开 API 核对器读取的 MinIO 声明。
 #[allow(dead_code, reason = "由外部核对器读取清单文本")]
@@ -87,7 +89,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("const", "ENV_USER_AGENT"),
 ];
 
-static ENV_LOCK: Mutex<()> = Mutex::new(());
+static ENV_LOCK: Mutex<()> = Mutex::const_new(());
 
 fn minio_env() -> impl Iterator<Item = (OsString, OsString)> {
     std::env::vars_os()
@@ -100,8 +102,8 @@ struct EnvGuard {
 }
 
 impl EnvGuard {
-    fn set(values: &[(&str, &str)]) -> Self {
-        let lock = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+    async fn set(values: &[(&str, &str)]) -> Self {
+        let lock = ENV_LOCK.lock().await;
         let guard = Self {
             previous: minio_env().collect(),
             _lock: lock,
@@ -127,24 +129,26 @@ impl Drop for EnvGuard {
     }
 }
 
-#[test]
-fn minio_env_guard_restores_on_unwind() {
-    let snapshot = || {
-        let _lock = ENV_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+#[tokio::test]
+async fn minio_env_guard_restores_on_unwind() {
+    let snapshot = || async {
+        let _lock = ENV_LOCK.lock().await;
         minio_env().collect::<std::collections::BTreeMap<_, _>>()
     };
-    let previous = snapshot();
-    let result = std::panic::catch_unwind(|| {
-        let _guard = EnvGuard::set(&[(ENV_BUCKET, "e2e-unwind")]);
+    let previous = snapshot().await;
+    let result = AssertUnwindSafe(async {
+        let _guard = EnvGuard::set(&[(ENV_BUCKET, "e2e-unwind")]).await;
         assert!(minio_env().eq([(OsString::from(ENV_BUCKET), OsString::from("e2e-unwind"))]));
         panic!("验证环境变量守卫的展开路径");
-    });
+    })
+    .catch_unwind()
+    .await;
     let panic = result.expect_err("用例应触发预设的 panic");
     assert_eq!(
         panic.downcast_ref::<&str>().copied(),
         Some("验证环境变量守卫的展开路径")
     );
-    assert!(snapshot() == previous);
+    assert!(snapshot().await == previous);
 }
 
 fn serve_responses(
@@ -265,7 +269,8 @@ async fn e2e_minio_client_full_offline_roundtrip() {
             (ENV_MAX_IN_FLIGHT, "1"),
             (ENV_MAX_RETRIES, "1"),
             (ENV_REQUEST_TIMEOUT_MS, "2000"),
-        ]);
+        ])
+        .await;
         MinioClient::connect_from_env()
             .await
             .expect("从环境构造客户端")

@@ -18,7 +18,7 @@ use std::ffi::OsString;
 use std::io::{self, Error as IoError, ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, ToSocketAddrs};
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use objectx::oss::{
@@ -1284,11 +1284,21 @@ fn bind_same_port(addrs: &[SocketAddr]) -> (Vec<TcpListener>, u16) {
 
 const MAX_REQUEST_HEAD_BYTES: usize = 16 * 1024;
 
-fn read_request_head(mut stream: impl Read) -> io::Result<(String, bool)> {
+fn read_request_head(
+    deadline: Instant,
+    mut read_chunk: impl FnMut(&mut [u8], Duration) -> io::Result<usize>,
+) -> io::Result<(String, bool)> {
     let mut bytes = [0; MAX_REQUEST_HEAD_BYTES];
     let mut used = 0;
     while used < bytes.len() {
-        let read = stream.read(&mut bytes[used..])?;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(IoError::new(ErrorKind::TimedOut, "HTTP 桩读取请求头超时"));
+        }
+        let read = read_chunk(
+            &mut bytes[used..],
+            remaining.min(Duration::from_millis(500)),
+        )?;
         if read == 0 {
             return Err(IoError::new(
                 ErrorKind::UnexpectedEof,
@@ -1322,25 +1332,53 @@ fn read_request_head(mut stream: impl Read) -> io::Result<(String, bool)> {
 
 #[test]
 fn scripted_request_head_handles_fragmentation_and_errors() {
+    fn parse(mut reader: impl Read) -> io::Result<(String, bool)> {
+        read_request_head(Instant::now() + Duration::from_secs(3), |buf, _| {
+            reader.read(buf)
+        })
+    }
+
     let first = b"PUT /upload-key HTTP/1.1\r\nX-OSS-Forbid".as_slice();
     let second = b"-Overwrite: true\r\n\r".as_slice();
     let third = b"\nbody".as_slice();
     assert_eq!(
-        read_request_head(first.chain(second).chain(third)).expect("应读齐拆分的请求头"),
+        parse(first.chain(second).chain(third)).expect("应读齐拆分的请求头"),
         ("PUT /upload-key HTTP/1.1".to_owned(), true)
     );
 
     let body = b"PUT /upload-key HTTP/1.1\r\n\r\nx-oss-forbid-overwrite: true";
-    assert!(!read_request_head(body.as_slice()).expect("应忽略请求体").1);
+    assert!(!parse(body.as_slice()).expect("应忽略请求体").1);
     assert_eq!(
-        read_request_head(first).expect_err("应拒绝提前结束").kind(),
+        parse(first).expect_err("应拒绝提前结束").kind(),
         ErrorKind::UnexpectedEof
     );
     assert_eq!(
-        read_request_head([b'x'; MAX_REQUEST_HEAD_BYTES].as_slice())
+        parse([b'x'; MAX_REQUEST_HEAD_BYTES].as_slice())
             .expect_err("应拒绝超限请求头")
             .kind(),
         ErrorKind::InvalidData
+    );
+}
+
+#[test]
+fn scripted_request_head_stops_after_deadline_between_chunks() {
+    let budget = Duration::from_millis(200);
+    let deadline = Instant::now() + budget;
+    let mut reads = 0;
+    let result = read_request_head(deadline, |buf, timeout| {
+        reads += 1;
+        assert_eq!(reads, 1, "超过总时限后不得继续读取");
+        assert!(timeout <= budget, "读取超时不得超过剩余总时限");
+        buf[0] = b'P';
+        while let Some(remaining) = deadline.checked_duration_since(Instant::now()) {
+            std::thread::sleep(remaining);
+        }
+        Ok(1)
+    });
+    assert_eq!(reads, 1);
+    assert_eq!(
+        result.expect_err("不完整请求头应超时").kind(),
+        ErrorKind::TimedOut
     );
 }
 
@@ -1358,9 +1396,9 @@ fn serve_scripted(responses: Vec<String>) -> (String, std::thread::JoinHandle<Sc
     let expected = responses.len();
     let handle = std::thread::spawn(move || {
         let mut requests = Vec::new();
-        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let deadline = Instant::now() + Duration::from_secs(3);
         'outer: while requests.len() < expected {
-            if std::time::Instant::now() >= deadline {
+            if Instant::now() >= deadline {
                 return Err(IoError::new(ErrorKind::TimedOut, "HTTP 桩等待请求超时"));
             }
             let mut progressed = false;
@@ -1371,8 +1409,10 @@ fn serve_scripted(responses: Vec<String>) -> (String, std::thread::JoinHandle<Sc
                 match listener.accept() {
                     Ok((mut stream, _)) => {
                         progressed = true;
-                        stream.set_read_timeout(Some(Duration::from_millis(500)))?;
-                        let request = read_request_head(&mut stream)?;
+                        let request = read_request_head(deadline, |buf, timeout| {
+                            stream.set_read_timeout(Some(timeout))?;
+                            stream.read(buf)
+                        })?;
                         stream.write_all(responses[requests.len()].as_bytes())?;
                         requests.push(request);
                     }
