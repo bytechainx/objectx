@@ -9,6 +9,16 @@
 
 ## [Unreleased]
 
+### 新增
+
+- 批量数据面：`oss` / `s3` / `minio` 三后端新增 `put_objects` / `get_objects`
+  （扇出逐项成败、结果顺序与请求一致）与 `delete_objects`（协议级批量删除：
+  `oss` 走 `DeleteMultipleObjects`、`s3` 走 `DeleteObjects`，单次 ≤1000 键自动
+  分块，`Content-MD5` 自动计算，逐键结果经 `DeleteObjectsResult` 合并）；
+  `OssPool` 同步提供批量委托。新增公开类型 `BatchItem` / `DeleteError` /
+  `DeleteObjectsResult` 与常量 `MAX_DELETE_OBJECTS`；`Cargo.toml` 新增 `md-5`
+  依赖用于 `Content-MD5` 摘要。
+
 ### 变更
 
 - `Cargo.toml` 补 `[package.metadata.bytechainx]`（`module_id` / `owner` / `role` /

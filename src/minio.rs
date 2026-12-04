@@ -10,8 +10,8 @@ use std::time::Duration;
 use bytes::Bytes;
 
 use crate::s3::{
-    ByteStream, DownloadOptions, ListObjectsResult, ObjectKey, ObjectMeta, S3Client, S3Config,
-    S3ConfigBuilder, S3Health, S3Result, UploadOptions,
+    BatchItem, ByteStream, DeleteObjectsResult, DownloadOptions, ListObjectsResult, ObjectKey,
+    ObjectMeta, S3Client, S3Config, S3ConfigBuilder, S3Health, S3Result, UploadOptions,
 };
 
 /// MinIO 默认 endpoint（本机开发实例）。
@@ -456,6 +456,29 @@ impl MinioClient {
         self.inner
             .list_objects_v2(prefix, continuation_token, max_keys)
             .await
+    }
+
+    /// 批量上传。语义同 [`S3Client::put_objects`]。
+    pub async fn put_objects(
+        &self,
+        items: &[(ObjectKey, Bytes)],
+        options: &UploadOptions,
+    ) -> Vec<BatchItem<ObjectMeta>> {
+        self.inner.put_objects(items, options).await
+    }
+
+    /// 批量下载。语义同 [`S3Client::get_objects`]。
+    pub async fn get_objects(
+        &self,
+        keys: &[ObjectKey],
+        options: &DownloadOptions,
+    ) -> Vec<BatchItem<(ObjectMeta, Bytes)>> {
+        self.inner.get_objects(keys, options).await
+    }
+
+    /// 批量删除。语义同 [`S3Client::delete_objects`]。
+    pub async fn delete_objects(&self, keys: &[ObjectKey]) -> S3Result<DeleteObjectsResult> {
+        self.inner.delete_objects(keys).await
     }
 }
 

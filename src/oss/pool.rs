@@ -16,17 +16,21 @@ use tokio::sync::Semaphore;
 use tokio::time;
 
 use crate::oss::client::{
-    build_complete_xml, map_network, normalize_key, object_meta_from_headers, object_url,
-    parse_upload_id, put_output_from_headers, read_limited_body, signed_headers,
-    signed_headers_with, status_error, validate_upload_id, MultipartOrphanAudit,
-    MAX_MULTIPART_PARTS, MAX_MULTIPART_PART_BYTES, MIN_MULTIPART_PART_BYTES, ORPHAN_AUDIT_CAPACITY,
+    build_complete_xml, build_delete_multiple_objects_xml, content_md5, map_network, normalize_key,
+    object_meta_from_headers, object_url, parse_delete_result, parse_upload_id,
+    put_output_from_headers, read_limited_body, signed_headers, signed_headers_with, status_error,
+    validate_upload_id, MultipartOrphanAudit, MAX_DELETE_OBJECTS, MAX_MULTIPART_PARTS,
+    MAX_MULTIPART_PART_BYTES, MIN_MULTIPART_PART_BYTES, ORPHAN_AUDIT_CAPACITY,
 };
 use crate::oss::config::OssConfig;
 use crate::oss::credential::{CredentialProvider, OssCredentials};
 use crate::oss::error::{OssError, OssResult};
 use crate::oss::retry::{self, RetryConfig};
 use crate::oss::sign;
-use crate::oss::types::{ByteStream, DownloadOptions, ObjectMeta, PutObjectOutput, UploadOptions};
+use crate::oss::types::{
+    BatchItem, ByteStream, DeleteObjectsResult, DownloadOptions, ObjectMeta, PutObjectOutput,
+    UploadOptions,
+};
 
 /// `put_stream` 未显式指定 `part_size` 时的默认分片大小（5 MiB）。
 const DEFAULT_STREAM_PART_BYTES: usize = 5 * 1024 * 1024;
@@ -194,6 +198,90 @@ impl OssPool {
             result.is_ok(),
         );
         result
+    }
+
+    /// 批量上传：对每个 `(key, data)` 并发执行 [`put_object_with`](Self::put_object_with)。
+    ///
+    /// 每项独立成败，返回顺序与 `items` 一致；单项失败不影响其它项。
+    /// 统计按「全部成功」计一次 put。
+    #[tracing::instrument(skip(self, items, options))]
+    pub async fn put_objects(
+        &self,
+        items: &[(&str, Bytes)],
+        options: &UploadOptions,
+    ) -> Vec<BatchItem<PutObjectOutput>> {
+        let results = futures_util::future::join_all(items.iter().map(|(key, data)| {
+            let key = (*key).to_string();
+            let data = data.clone();
+            async move {
+                let result = self.put_object_with(key.clone(), data, options).await;
+                BatchItem { key, result }
+            }
+        }))
+        .await;
+        let all_ok = results.iter().all(|item| item.result.is_ok());
+        self.record(&self.inner.puts_ok, &self.inner.puts_err, all_ok);
+        results
+    }
+
+    /// 批量下载：对每个 key 并发执行 [`get_object`](Self::get_object)。
+    ///
+    /// 每项独立成败，返回顺序与 `keys` 一致。统计按「全部成功」计一次 get。
+    #[tracing::instrument(skip(self, keys))]
+    pub async fn get_objects(&self, keys: &[&str]) -> Vec<BatchItem<Bytes>> {
+        let results = futures_util::future::join_all(keys.iter().map(|key| async move {
+            let result = self.get_object(*key).await;
+            BatchItem {
+                key: (*key).to_owned(),
+                result,
+            }
+        }))
+        .await;
+        let all_ok = results.iter().all(|item| item.result.is_ok());
+        self.record(&self.inner.gets_ok, &self.inner.gets_err, all_ok);
+        results
+    }
+
+    /// 批量删除：`DeleteMultipleObjects` 协议调用，键数超过
+    /// [`MAX_DELETE_OBJECTS`] 时自动分块并合并结果。
+    ///
+    /// key 在发起请求前统一校验，任一非法即整体返回 [`OssError::Config`]；
+    /// 空输入直接返回空结果。
+    #[tracing::instrument(skip(self, keys))]
+    pub async fn delete_objects(&self, keys: &[&str]) -> OssResult<DeleteObjectsResult> {
+        let mut normalized = Vec::with_capacity(keys.len());
+        for key in keys {
+            normalized.push(normalize_key(key)?);
+        }
+        let mut merged = DeleteObjectsResult::default();
+        for chunk in normalized.chunks(MAX_DELETE_OBJECTS) {
+            if chunk.is_empty() {
+                continue;
+            }
+            let chunk = chunk.to_vec();
+            let result = retry::with_retry_deadline(
+                &self.inner.retry,
+                "delete_objects",
+                self.inner.config.operation_deadline,
+                || async {
+                    let _permit = self.acquire().await?;
+                    self.delete_objects_once(&chunk).await
+                },
+            )
+            .await;
+            match result {
+                Ok(page) => {
+                    merged.deleted.extend(page.deleted);
+                    merged.errors.extend(page.errors);
+                }
+                Err(error) => {
+                    self.record(&self.inner.deletes_ok, &self.inner.deletes_err, false);
+                    return Err(error);
+                }
+            }
+        }
+        self.record(&self.inner.deletes_ok, &self.inner.deletes_err, true);
+        Ok(merged)
     }
 
     /// 取对象元数据（HEAD，含重试）。

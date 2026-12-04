@@ -17,6 +17,15 @@ use super::{
     SSE_HEADER_NAME, SSE_HEADER_VALUE,
 };
 
+/// 计算请求体的 `Content-MD5`（Base64 编码的 MD5 摘要）。
+///
+/// `DeleteMultipleObjects` 等接口强制要求该头；摘要输入是原始请求体字节。
+pub(crate) fn content_md5(body: &[u8]) -> String {
+    use base64::Engine;
+    use md5::Digest;
+    base64::engine::general_purpose::STANDARD.encode(md5::Md5::digest(body))
+}
+
 /// 当前 GMT 时间（RFC 1123），OSS V1 `Date` 头格式。
 pub(crate) fn gmt_now() -> String {
     Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string()
@@ -82,10 +91,14 @@ pub(crate) fn signed_headers(
         resource,
         sse,
         false,
+        "",
     )
 }
 
-/// 同 [`signed_headers`]，额外决定是否发送写侧覆盖保护头 `x-oss-forbid-overwrite`。
+/// 同 [`signed_headers`]，额外决定是否发送写侧覆盖保护头 `x-oss-forbid-overwrite`，
+/// 以及可选的 `Content-MD5`（`DeleteMultipleObjects` 等接口强制要求）。
+///
+/// `content_md5` 非空时写入 `Content-MD5` 头并参与 V1 签名（签名串第二字段）。
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn signed_headers_with(
     access_key_id: &str,
@@ -96,10 +109,14 @@ pub(crate) fn signed_headers_with(
     resource: &str,
     sse: bool,
     forbid_overwrite: bool,
+    content_md5: &str,
 ) -> OssResult<HeaderMap> {
     let date = gmt_now();
     let mut headers = HeaderMap::new();
     headers.insert(DATE, header_value(&date)?);
+    if !content_md5.is_empty() {
+        headers.insert("content-md5", header_value(content_md5)?);
+    }
     if !content_type.is_empty() {
         headers.insert(CONTENT_TYPE, header_value(content_type)?);
     }
@@ -108,7 +125,7 @@ pub(crate) fn signed_headers_with(
     let signature = sign_v1(
         access_key_secret,
         verb,
-        "",
+        content_md5,
         content_type,
         &date,
         &canonicalized_oss_headers,

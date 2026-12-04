@@ -28,6 +28,8 @@
 //! - 数据面（`put_object`/`get_object` 流式 + range/`get_object_bytes`/
 //!   `head_object`/`delete_object` 幂等 + 404 负向）→
 //!   `live_put_get_head_delete_roundtrip`
+//! - 批量数据面（`put_objects`/`get_objects` 扇出逐项往返 + `delete_objects`
+//!   协议删除与逐键结果合并、range 选项逐项生效）→ `live_batch_objects_roundtrip`
 //! - 流式上传（`byte_stream_from_bytes`/`put_object_stream`，含与不带
 //!   `content_length`）→ `live_put_object_stream`
 //! - 列举（`list_objects_v2` 前缀限定 + 分页 + `max_keys` 收敛；真实 XML 经
@@ -43,9 +45,9 @@
 //! - 纯项（`ObjectKey`/`ObjectMeta`/`UploadOptions`/`DownloadOptions` 构建器、
 //!   SigV4 纯函数、`build_delete_objects_body`/`parse_delete_objects`、
 //!   `parse_list_objects_v2` 纯路径）→ `live_pure_helpers_and_builders`
-//! - 批量删除的**网络面不在公开 API 内**（客户端不提供该方法，见
-//!   `src/client.rs` 模块文档：S3 要求 `Content-MD5`，本 crate 不引入摘要依赖），
-//!   仅纯函数断言；multipart 上传同样**无公开 API**，故无对应用例。
+//! - 批量删除网络面由 `delete_objects` 承载（`Content-MD5` 由 `md-5` 依赖计算），
+//!   逐键 XML 断言仍在 `live_pure_helpers_and_builders`；multipart 上传同样
+//!   **无公开 API**，故无对应用例。
 //! - 清扫兜底 → `live_cleanup_sweep_no_residual`
 
 use std::cell::Cell;
@@ -335,6 +337,67 @@ async fn live_put_get_head_delete_roundtrip() {
     );
 
     cleanup(&client, &[key, key_missing]).await;
+}
+
+/// 批量数据面：`put_objects` / `get_objects` 扇出逐项往返 + `delete_objects`
+/// 协议删除与逐键结果合并。
+#[tokio::test]
+#[ignore = "需要真实 AWS S3 与 FOUNDATIONX_OBJECTX_S3_* 环境变量"]
+async fn live_batch_objects_roundtrip() {
+    let client = S3Client::connect(env_config())
+        .await
+        .expect("connect 必须成功");
+    let dir = unique_dir("batch");
+    let names = ["a.txt", "b.txt", "c.txt"];
+    let keys: Vec<ObjectKey> = names
+        .iter()
+        .map(|name| ObjectKey::new(format!("{dir}{name}")).expect("合法键"))
+        .collect();
+    let bodies: Vec<Bytes> = names
+        .iter()
+        .enumerate()
+        .map(|(index, _)| Bytes::from(format!("batch payload {index}").into_bytes()))
+        .collect();
+    let items: Vec<(ObjectKey, Bytes)> = keys.iter().cloned().zip(bodies.iter().cloned()).collect();
+
+    let puts = client.put_objects(&items, &UploadOptions::default()).await;
+    assert_eq!(puts.len(), keys.len());
+    for (item, (key, body)) in puts.iter().zip(items.iter()) {
+        assert_eq!(item.key, key.as_str());
+        let meta = item.result.as_ref().expect("批量 put 必须成功");
+        assert_eq!(meta.size, body.len() as u64);
+    }
+
+    let gets = client.get_objects(&keys, &DownloadOptions::default()).await;
+    assert_eq!(gets.len(), keys.len());
+    for (item, body) in gets.iter().zip(bodies.iter()) {
+        let (_, fetched) = item.result.as_ref().expect("批量 get 必须成功");
+        assert_eq!(fetched, body);
+    }
+
+    // range 选项对批量逐项生效：bytes=0-3 → 闭区间 4 字节。
+    let ranged = client
+        .get_objects(&keys, &DownloadOptions::with_range(0, 3))
+        .await;
+    for (item, body) in ranged.iter().zip(bodies.iter()) {
+        let (_, fetched) = item.result.as_ref().expect("范围批量 get 必须成功");
+        assert_eq!(fetched.as_ref(), &body[..4]);
+    }
+
+    let deleted = client
+        .delete_objects(&keys)
+        .await
+        .expect("批量删除必须成功");
+    assert_eq!(deleted.deleted.len(), keys.len());
+    assert!(deleted.errors.is_empty(), "逐键错误必须为空: {deleted:?}");
+    for key in &keys {
+        assert!(
+            client.get_object_bytes(key).await.is_err(),
+            "批量删除后不得再读到 {key}"
+        );
+    }
+
+    cleanup(&client, &keys).await;
 }
 
 /// 流式上传：byte_stream_from_bytes + put_object_stream（UNSIGNED-PAYLOAD，

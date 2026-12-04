@@ -24,18 +24,29 @@ use objectx::oss::{
     authorization_header, byte_stream_from_bytes, canonicalized_resource,
     canonicalized_resource_with_subresources, default_retry_config, is_oss_retryable, presign_url,
     presign_url_with_token, sign_v1, split_parts, sts_config_from_env, with_retry,
-    with_retry_deadline, with_retry_default, CredentialProvider, DownloadOptions, LifecycleRule,
-    LifecycleStatus, ObjectKey, ObjectMeta, OssClient, OssConfig, OssCredentials, OssError,
-    OssPool, OssPoolStats, PresignOptions, RetryConfig, StaticCredentialProvider, StsConfig,
-    StsCredentialProvider, UploadOptions, ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET,
-    ENV_ACQUIRE_TIMEOUT_MS, ENV_BUCKET, ENV_ENDPOINT, ENV_MAX_BUFFER_BYTES,
-    ENV_MAX_ERROR_BODY_BYTES, ENV_MAX_IN_FLIGHT, ENV_MAX_OBJECT_BYTES, ENV_OPERATION_DEADLINE_MS,
-    ENV_REGION, ENV_REQUEST_TIMEOUT_MS, HARD_MAX_BUFFER_BYTES, HARD_MAX_ERROR_BODY_BYTES,
-    HARD_MAX_IN_FLIGHT, HARD_MAX_OBJECT_BYTES, MAX_MULTIPART_PARTS, MAX_MULTIPART_PART_BYTES,
-    MAX_OBJECT_KEY_BYTES, MAX_RETRY_ATTEMPTS, MIN_MULTIPART_PART_BYTES, ORPHAN_AUDIT_CAPACITY,
+    with_retry_deadline, with_retry_default, BatchItem, CredentialProvider, DeleteError,
+    DeleteObjectsResult, DownloadOptions, LifecycleRule, LifecycleStatus, ObjectKey, ObjectMeta,
+    OssClient, OssConfig, OssCredentials, OssError, OssPool, OssPoolStats, PresignOptions,
+    RetryConfig, StaticCredentialProvider, StsConfig, StsCredentialProvider, UploadOptions,
+    ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET, ENV_ACQUIRE_TIMEOUT_MS, ENV_BUCKET, ENV_ENDPOINT,
+    ENV_MAX_BUFFER_BYTES, ENV_MAX_ERROR_BODY_BYTES, ENV_MAX_IN_FLIGHT, ENV_MAX_OBJECT_BYTES,
+    ENV_OPERATION_DEADLINE_MS, ENV_REGION, ENV_REQUEST_TIMEOUT_MS, HARD_MAX_BUFFER_BYTES,
+    HARD_MAX_ERROR_BODY_BYTES, HARD_MAX_IN_FLIGHT, HARD_MAX_OBJECT_BYTES, MAX_DELETE_OBJECTS,
+    MAX_MULTIPART_PARTS, MAX_MULTIPART_PART_BYTES, MAX_OBJECT_KEY_BYTES, MAX_RETRY_ATTEMPTS,
+    MIN_MULTIPART_PART_BYTES, ORPHAN_AUDIT_CAPACITY,
 };
 
 const E2E_MANIFEST: &[(&str, &str)] = &[
+    ("type", "BatchItem"),
+    ("field", "BatchItem::key"),
+    ("field", "BatchItem::result"),
+    ("type", "DeleteError"),
+    ("field", "DeleteError::code"),
+    ("field", "DeleteError::key"),
+    ("field", "DeleteError::message"),
+    ("type", "DeleteObjectsResult"),
+    ("field", "DeleteObjectsResult::deleted"),
+    ("field", "DeleteObjectsResult::errors"),
     ("type", "OssError"),
     ("variant", "OssError::Backend"),
     ("variant", "OssError::Config"),
@@ -82,10 +93,13 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "OssClient::presign_url"),
     ("fn", "OssClient::retry_config"),
     ("fn", "OssClient::delete_object"),
+    ("fn", "OssClient::delete_objects"),
     ("fn", "OssClient::get_object"),
+    ("fn", "OssClient::get_objects"),
     ("fn", "OssClient::head_object"),
     ("fn", "OssClient::list_objects"),
     ("fn", "OssClient::put_object"),
+    ("fn", "OssClient::put_objects"),
     ("fn", "OssClient::initiate_multipart"),
     ("fn", "OssClient::upload_part"),
     ("fn", "OssClient::put_object_multipart"),
@@ -145,10 +159,13 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "OssPool::retry_config"),
     ("fn", "OssPool::stats"),
     ("fn", "OssPool::delete_object"),
+    ("fn", "OssPool::delete_objects"),
     ("fn", "OssPool::get_object"),
+    ("fn", "OssPool::get_objects"),
     ("fn", "OssPool::get_stream"),
     ("fn", "OssPool::head"),
     ("fn", "OssPool::put_object"),
+    ("fn", "OssPool::put_objects"),
     ("fn", "OssPool::put_stream"),
     ("fn", "OssPool::health"),
     ("fn", "OssPool::health_check"),
@@ -201,6 +218,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("const", "HARD_MAX_ERROR_BODY_BYTES"),
     ("const", "HARD_MAX_IN_FLIGHT"),
     ("const", "HARD_MAX_OBJECT_BYTES"),
+    ("const", "MAX_DELETE_OBJECTS"),
     ("const", "MAX_MULTIPART_PARTS"),
     ("const", "MAX_MULTIPART_PART_BYTES"),
     ("const", "MAX_OBJECT_KEY_BYTES"),
@@ -894,14 +912,83 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         .put_object_multipart("k", Bytes::from_static(b"x"), 1)
         .await;
 
+    // ── 批量面：扇出 put/get + DeleteMultipleObjects（不可达端点 fail-closed）──
+    hit("type", "BatchItem");
+    hit("field", "BatchItem::key");
+    hit("field", "BatchItem::result");
+    let batch_item: BatchItem<()> = BatchItem {
+        key: "k".to_owned(),
+        result: Ok(()),
+    };
+    let _ = (batch_item.key, batch_item.result);
+    hit("type", "DeleteError");
+    hit("field", "DeleteError::key");
+    hit("field", "DeleteError::code");
+    hit("field", "DeleteError::message");
+    let delete_error = DeleteError {
+        key: "k".to_owned(),
+        code: "AccessDenied".to_owned(),
+        message: "denied".to_owned(),
+    };
+    hit("type", "DeleteObjectsResult");
+    hit("field", "DeleteObjectsResult::deleted");
+    hit("field", "DeleteObjectsResult::errors");
+    let delete_result = DeleteObjectsResult {
+        deleted: vec!["k".to_owned()],
+        errors: vec![delete_error],
+    };
+    let _ = (&delete_result.deleted, &delete_result.errors);
+    hit("const", "MAX_DELETE_OBJECTS");
+    assert_eq!(MAX_DELETE_OBJECTS, 1_000);
+
+    hit("fn", "OssClient::put_objects");
+    let _ = client
+        .put_objects(
+            &[
+                ("k1", Bytes::from_static(b"x")),
+                ("k2", Bytes::from_static(b"y")),
+            ],
+            &UploadOptions::default(),
+        )
+        .await;
+    hit("fn", "OssClient::get_objects");
+    let _ = client.get_objects(&["k1", "k2"]).await;
+    hit("fn", "OssClient::delete_objects");
+    let _ = client.delete_objects(&["k1", "k2"]).await;
+    // 非法 key 在发请求前整体拒绝（fail-closed，不依赖网络）。
+    assert!(matches!(
+        client.delete_objects(&["../escape"]).await,
+        Err(OssError::Config(_))
+    ));
+    assert!(client
+        .delete_objects(&[])
+        .await
+        .expect("空批量删除")
+        .deleted
+        .is_empty());
+
     hit("fn", "OssPool::put_object");
     let _ = pool.put_object("k", Bytes::from_static(b"x")).await;
+    hit("fn", "OssPool::put_objects");
+    let _ = pool
+        .put_objects(
+            &[
+                ("k1", Bytes::from_static(b"x")),
+                ("k2", Bytes::from_static(b"y")),
+            ],
+            &UploadOptions::default(),
+        )
+        .await;
     hit("fn", "OssPool::get_object");
     let _ = pool.get_object("k").await;
+    hit("fn", "OssPool::get_objects");
+    let _ = pool.get_objects(&["k1", "k2"]).await;
     hit("fn", "OssPool::head");
     let _ = pool.head("k").await;
     hit("fn", "OssPool::delete_object");
     let _ = pool.delete_object("k").await;
+    hit("fn", "OssPool::delete_objects");
+    let _ = pool.delete_objects(&["k1", "k2"]).await;
     hit("fn", "OssPool::put_stream");
     let _ = pool
         .put_stream(

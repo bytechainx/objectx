@@ -13,14 +13,15 @@ use bytes::Bytes;
 use objectx::oss::{
     authorization_header, byte_stream_from_bytes, canonicalized_resource,
     canonicalized_resource_with_subresources, default_retry_config, is_oss_retryable, presign_url,
-    sign_v1, split_parts, with_retry, with_retry_deadline, with_retry_default, ByteStream,
-    CredentialProvider, DownloadOptions, MultipartOrphanAudit, ObjectKey, ObjectMeta, OssClient,
-    OssConfig, OssConfigBuilder, OssCredentials, OssError, OssHealth, OssPool, OssPoolStats,
-    OssResult, PresignOptions, RetryConfig, StaticCredentialProvider, UploadOptions,
-    ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET, ENV_ACQUIRE_TIMEOUT_MS, ENV_BUCKET, ENV_ENDPOINT,
-    ENV_MAX_BUFFER_BYTES, ENV_MAX_ERROR_BODY_BYTES, ENV_MAX_IN_FLIGHT, ENV_MAX_OBJECT_BYTES,
-    ENV_OPERATION_DEADLINE_MS, ENV_REGION, ENV_REQUEST_TIMEOUT_MS, HARD_MAX_BUFFER_BYTES,
-    HARD_MAX_ERROR_BODY_BYTES, HARD_MAX_IN_FLIGHT, HARD_MAX_OBJECT_BYTES, MAX_MULTIPART_PARTS,
+    sign_v1, split_parts, with_retry, with_retry_deadline, with_retry_default, BatchItem,
+    ByteStream, CredentialProvider, DeleteError, DeleteObjectsResult, DownloadOptions,
+    MultipartOrphanAudit, ObjectKey, ObjectMeta, OssClient, OssConfig, OssConfigBuilder,
+    OssCredentials, OssError, OssHealth, OssPool, OssPoolStats, OssResult, PresignOptions,
+    RetryConfig, StaticCredentialProvider, UploadOptions, ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET,
+    ENV_ACQUIRE_TIMEOUT_MS, ENV_BUCKET, ENV_ENDPOINT, ENV_MAX_BUFFER_BYTES,
+    ENV_MAX_ERROR_BODY_BYTES, ENV_MAX_IN_FLIGHT, ENV_MAX_OBJECT_BYTES, ENV_OPERATION_DEADLINE_MS,
+    ENV_REGION, ENV_REQUEST_TIMEOUT_MS, HARD_MAX_BUFFER_BYTES, HARD_MAX_ERROR_BODY_BYTES,
+    HARD_MAX_IN_FLIGHT, HARD_MAX_OBJECT_BYTES, MAX_DELETE_OBJECTS, MAX_MULTIPART_PARTS,
     MAX_MULTIPART_PART_BYTES, MAX_OBJECT_KEY_BYTES, MAX_RETRY_ATTEMPTS, MIN_MULTIPART_PART_BYTES,
     ORPHAN_AUDIT_CAPACITY,
 };
@@ -71,6 +72,7 @@ fn constants_are_stable() {
     assert_eq!(MAX_MULTIPART_PARTS, 10_000);
     assert_eq!(MAX_OBJECT_KEY_BYTES, 1_023);
     assert_eq!(ORPHAN_AUDIT_CAPACITY, 1_024);
+    assert_eq!(MAX_DELETE_OBJECTS, 1_000);
     assert_eq!(MAX_RETRY_ATTEMPTS, 10);
 }
 
@@ -99,6 +101,9 @@ fn send_sync_and_clone_bounds() {
     assert_send_sync::<OssCredentials>();
     assert_send_sync::<StaticCredentialProvider>();
     assert_send_sync::<Arc<dyn CredentialProvider>>();
+    assert_send_sync::<BatchItem<()>>();
+    assert_send_sync::<DeleteError>();
+    assert_send_sync::<DeleteObjectsResult>();
     // 字节流只需 Send：它由单个任务顺序消费
     assert_send::<ByteStream>();
 
@@ -114,6 +119,8 @@ fn send_sync_and_clone_bounds() {
     assert_clone::<ObjectMeta>();
     assert_clone::<PresignOptions>();
     assert_clone::<OssCredentials>();
+    assert_clone::<DeleteError>();
+    assert_clone::<DeleteObjectsResult>();
 
     assert_debug::<OssClient>();
     assert_debug::<OssPool>();
@@ -124,6 +131,9 @@ fn send_sync_and_clone_bounds() {
     assert_debug::<OssPoolStats>();
     assert_debug::<ObjectKey>();
     assert_debug::<ObjectMeta>();
+    assert_debug::<BatchItem<()>>();
+    assert_debug::<DeleteError>();
+    assert_debug::<DeleteObjectsResult>();
 }
 
 #[test]
@@ -188,6 +198,22 @@ fn public_api_is_usable_end_to_end_without_network() {
             .ends_with("?uploads")
     );
     assert_eq!(split_parts(b"abcd", 2).len(), 2);
+    let item: BatchItem<()> = BatchItem {
+        key: "k".to_owned(),
+        result: Ok(()),
+    };
+    assert_eq!(item.key, "k");
+    assert!(item.result.is_ok());
+    let result = DeleteObjectsResult {
+        deleted: vec!["k".to_owned()],
+        errors: vec![DeleteError {
+            key: "bad".to_owned(),
+            code: "AccessDenied".to_owned(),
+            message: "denied".to_owned(),
+        }],
+    };
+    assert_eq!(result.deleted, vec!["k".to_owned()]);
+    assert_eq!(result.errors[0].code, "AccessDenied");
     assert_eq!(ObjectKey::new("a/b").expect("key").as_str(), "a/b");
     assert_eq!(ObjectMeta::with_size(7).size, 7);
     let stream: ByteStream = byte_stream_from_bytes(Bytes::from_static(b"x"));

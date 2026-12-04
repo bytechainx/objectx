@@ -5,9 +5,125 @@
 
 use std::collections::HashSet;
 
+use quick_xml::events::Event;
+use quick_xml::{Reader, XmlVersion};
+
 use crate::oss::error::{OssError, OssResult};
+use crate::oss::types::{DeleteError, DeleteObjectsResult};
 
 use super::{MAX_ETAG_BYTES, MAX_MULTIPART_PARTS, MAX_PART_NUMBER, MAX_UPLOAD_ID_BYTES};
+
+/// 解析 XML 文本时使用的版本（OSS 响应均为 XML 1.0）。
+const XML_VERSION: XmlVersion = XmlVersion::Implicit1_0;
+
+/// 构造 `DeleteMultipleObjects` 请求体（`POST /{bucket}/?delete`）。
+///
+/// key 已在进入本函数前完成 [`super::normalize_key`] 校验；此处只做 XML 转义。
+pub(crate) fn build_delete_multiple_objects_xml(keys: &[String]) -> String {
+    let mut xml = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Delete>");
+    for key in keys {
+        xml.push_str("<Object><Key>");
+        xml.push_str(&escape_xml_text(key));
+        xml.push_str("</Key></Object>");
+    }
+    xml.push_str("</Delete>");
+    xml
+}
+
+/// 解析 `DeleteMultipleObjects` 响应（`DeleteResult`）。
+///
+/// 与 S3 `DeleteObjects` 响应同构：`<Deleted><Key>` 记成功，
+/// `<Error><Key><Code><Message>` 记逐键失败；不做整体成败判定。
+pub(crate) fn parse_delete_result(xml: &str) -> OssResult<DeleteObjectsResult> {
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().trim_text(true);
+
+    let mut path: Vec<String> = Vec::with_capacity(3);
+    let mut text = String::new();
+    let mut result = DeleteObjectsResult::default();
+    let mut pending: Option<DeleteError> = None;
+    let mut root_seen = false;
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(start)) => {
+                let name = local_name(start.local_name().as_ref());
+                if path.is_empty() && name == "DeleteResult" {
+                    root_seen = true;
+                }
+                path.push(name);
+                text.clear();
+            }
+            Ok(Event::Text(chunk)) => {
+                let decoded = chunk.xml_content(XML_VERSION).map_err(|error| {
+                    OssError::Serialization(format!("DeleteResult 文本解码失败: {error}"))
+                })?;
+                text.push_str(&decoded);
+            }
+            Ok(Event::End(_)) => {
+                let current: Vec<&str> = path.iter().map(String::as_str).collect();
+                let value = text.trim();
+                match current.as_slice() {
+                    ["DeleteResult", "Deleted", "Key"] => result.deleted.push(value.to_owned()),
+                    ["DeleteResult", "Error", "Key"] => {
+                        pending
+                            .get_or_insert_with(|| DeleteError {
+                                key: String::new(),
+                                code: String::new(),
+                                message: String::new(),
+                            })
+                            .key = value.to_owned();
+                    }
+                    ["DeleteResult", "Error", "Code"] => {
+                        if let Some(entry) = pending.as_mut() {
+                            entry.code = value.to_owned();
+                        }
+                    }
+                    ["DeleteResult", "Error", "Message"] => {
+                        if let Some(entry) = pending.as_mut() {
+                            entry.message = value.to_owned();
+                        }
+                    }
+                    ["DeleteResult", "Error"] => {
+                        if let Some(entry) = pending.take() {
+                            result.errors.push(entry);
+                        }
+                    }
+                    _ => {}
+                }
+                path.pop();
+                text.clear();
+            }
+            Ok(Event::Eof) => break,
+            Ok(_) => {}
+            Err(error) => {
+                return Err(OssError::Serialization(format!(
+                    "DeleteResult XML 解析失败: {error}"
+                )));
+            }
+        }
+    }
+
+    if !path.is_empty() {
+        return Err(OssError::Serialization(
+            "DeleteResult 响应 XML 未闭合（可能被截断）".to_owned(),
+        ));
+    }
+    if !root_seen {
+        return Err(OssError::Serialization(
+            "DeleteResult 响应缺少 DeleteResult 根元素".to_owned(),
+        ));
+    }
+    Ok(result)
+}
+
+/// 取限定名的本地部分（去掉命名空间前缀）。
+fn local_name(raw: &[u8]) -> String {
+    match raw.iter().rposition(|byte| *byte == b':') {
+        Some(index) => String::from_utf8_lossy(&raw[index + 1..]).into_owned(),
+        None => String::from_utf8_lossy(raw).into_owned(),
+    }
+}
 
 /// 从 InitiateMultipartUploadResult XML 中提取并校验 UploadId。
 pub(crate) fn parse_upload_id(xml: &str) -> OssResult<String> {
