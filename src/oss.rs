@@ -23,9 +23,9 @@
 //! let client = OssClient::connect(config).await?;
 //!
 //! // 3. 上传 / 下载 / 删除
-//! client.put_object("dir/object.txt", Bytes::from_static(b"hello ossx")).await?;
+//! client.put_object("dir/object.txt", Bytes::from_static(b"hello objectx")).await?;
 //! let body = client.get_object("dir/object.txt").await?;
-//! assert_eq!(body, Bytes::from_static(b"hello ossx"));
+//! assert_eq!(body, Bytes::from_static(b"hello objectx"));
 //! client.delete_object("dir/object.txt").await?;
 //!
 //! // 4. 预签名 URL（GET，1 小时有效）
@@ -107,7 +107,10 @@ pub use sign::{
     authorization_header, canonicalized_resource, canonicalized_resource_with_subresources,
     sign_v1, split_parts,
 };
-pub use sts::{sts_config_from_env, StsConfig, StsCredentialProvider};
+pub use sts::{
+    sts_config_from_env, StsConfig, StsCredentialProvider, ENV_STS_DURATION_SECONDS,
+    ENV_STS_ENDPOINT, ENV_STS_ROLE_ARN, ENV_STS_SESSION_NAME,
+};
 pub use types::{
     byte_stream_from_bytes, BatchItem, ByteStream, DeleteError, DeleteObjectsResult,
     DownloadOptions, ObjectKey, ObjectMeta, PutObjectOutput, UploadOptions,
@@ -178,8 +181,27 @@ mod public_api_surface {
         let _ = MIN_MULTIPART_PART_BYTES;
         let _ = MAX_MULTIPART_PARTS;
         let _ = MAX_OBJECT_KEY_BYTES;
+        let _ = MAX_DELETE_OBJECTS;
         let _ = ORPHAN_AUDIT_CAPACITY;
         let _ = MAX_RETRY_ATTEMPTS;
+        let _ = (
+            ENV_STS_ENDPOINT,
+            ENV_STS_ROLE_ARN,
+            ENV_STS_SESSION_NAME,
+            ENV_STS_DURATION_SECONDS,
+        );
+        let _batch_item: Option<BatchItem<PutObjectOutput>> = None;
+        let _del_err: Option<DeleteError> = None;
+        let _del_res: Option<DeleteObjectsResult> = None;
+        let _lifecycle: Option<(LifecycleRule, LifecycleStatus)> = None;
+        let _sts: Option<(StsConfig, StsCredentialProvider)> = None;
+        let _ = sts_config_from_env;
+        let _ = OssClient::put_objects;
+        let _ = OssClient::get_objects;
+        let _ = OssClient::delete_objects;
+        let _ = OssPool::put_objects;
+        let _ = OssPool::get_objects;
+        let _ = OssPool::delete_objects;
     }
 
     /// 公开类型必须可跨线程共享（`tokio::spawn` / `rayon` / 静态缓存的前置条件）。

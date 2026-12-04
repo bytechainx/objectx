@@ -21,6 +21,9 @@
 
 ### 变更
 
+- `MinioConfig::from_env` 改为 fail-closed：非法布尔或数值环境变量返回 `S3Error::Config`（不再静默回落默认值），并补齐 `ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP` 读取与 `MinioConfig::from_toml`（拒绝 `access_key_secret` / `session_token`）。
+- `oss` 后端 `normalize_key` 补齐控制字符校验；`OssPool::{put_objects,get_objects}` 修复批量计数双计（仅由单次数据面按逐项成败计一次）。
+- `oss` / `s3` `DeleteResult` XML 解析支持自闭合 `<DeleteResult/>` 与 `<![CDATA[...]]>`；补齐三后端 `public_api_surface`、`tests/e2e_minio.rs` 与 `tests/live_minio.rs`。
 - `Cargo.toml` 补 `[package.metadata.bytechainx]`（`module_id` / `owner` / `role` /
   `semantic_contract`），对齐工作区 COLA ontology 登记要求（特性 008 `CAO-001`）。
 - `MinioConfig` 补 `validate()` 与 `serde::Deserialize` 实现（均委托底层

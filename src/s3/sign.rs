@@ -74,7 +74,7 @@ fn derive_key_block(key: &[u8]) -> [u8; SHA256_BLOCK_BYTES] {
 
 /// 计算 HMAC-SHA256。
 ///
-/// 密钥先按 RFC 2104 §2 规整为单个分组（见 [`derive_key_block`]），再以定长密钥
+/// 密钥先按 RFC 2104 §2 规整为单个分组（经内部 `derive_key_block`），再以定长密钥
 /// 构造，因此本函数**不存在任何可能失败或 panic 的分支**。
 ///
 /// 这与早先的实现形成对比：旧版在理论上不可达的失败路径上静默返回空 `Vec`，

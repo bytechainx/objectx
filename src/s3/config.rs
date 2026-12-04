@@ -242,7 +242,7 @@ impl S3Config {
     }
 
     /// 校验除凭据以外的字段（`access_key_id` 仅做非空白检查）。
-    fn validate_shape(&self) -> S3Result<()> {
+    pub(crate) fn validate_shape(&self) -> S3Result<()> {
         self.validate_endpoint()?;
         validate_region(&self.region)?;
         validate_bucket(&self.bucket)?;

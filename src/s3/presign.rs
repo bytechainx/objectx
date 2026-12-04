@@ -94,7 +94,7 @@ pub fn presign_put(config: &S3Config, key: &ObjectKey, expires_in_secs: u64) -> 
 /// 按 [`PresignOptions`] 生成预签名 URL。
 ///
 /// 预签名 URL 恒定使用 [`UNSIGNED_PAYLOAD`](crate::s3::UNSIGNED_PAYLOAD)，因此 endpoint
-/// 为明文 HTTP 时返回 [`S3Error::Config`]（见 [`ensure_presign_allowed`]）。
+/// 为明文 HTTP 时返回 [`S3Error::Config`]（经内部 `ensure_presign_allowed` 校验）。
 pub fn presign_url(
     config: &S3Config,
     key: &ObjectKey,

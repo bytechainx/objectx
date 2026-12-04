@@ -4,12 +4,12 @@
     clippy::panic,
     clippy::unreachable
 )]
-//! live 真连云（ossx）：对真实阿里云 OSS（生产桶）做公开接口的端到端验证。
+//! live 真连云（objectx::oss）：对真实阿里云 OSS（生产桶）做公开接口的端到端验证。
 //!
 //! 全部用例 `#[ignore]`，默认不跑（CI 行为不变）。显式运行：
 //!
 //! ```bash
-//! set -a; source /home/workspace/bytechainx/.config/ossx.env; set +a
+//! set -a; source /home/workspace/bytechainx/.config/objectx-oss.env; set +a
 //! CARGO_TARGET_DIR=/home/workspace/bytechainx/.cargo/target \
 //!   cargo test --test live_oss -- --ignored --test-threads=1
 //! ```

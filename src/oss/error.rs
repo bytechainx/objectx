@@ -18,7 +18,7 @@
 //! 错误消息**绝不回显 `AccessKeySecret`**；所有文案来自本 crate 的固定模板与
 //! 远端响应片段（响应片段不含签名密钥）。
 
-/// `ossx` 错误类型。
+/// `objectx::oss` 错误类型。
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum OssError {

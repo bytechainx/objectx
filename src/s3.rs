@@ -224,7 +224,13 @@ mod public_api_surface {
         assert_eq!(MAX_LIST_KEYS, 1_000);
         assert_eq!(MAX_DELETE_OBJECTS, 1_000);
         let item: Option<BatchItem<ObjectMeta>> = None;
-        let _ = item;
+        let del_err: Option<DeleteError> = None;
+        let del_res: Option<DeleteObjectsResult> = None;
+        let _ = (item, del_err, del_res);
+        let _ = ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP;
+        let _ = S3Client::put_objects;
+        let _ = S3Client::get_objects;
+        let _ = S3Client::delete_objects;
         assert_eq!(
             aws_endpoint_for_region("us-east-1"),
             "https://s3.us-east-1.amazonaws.com"
