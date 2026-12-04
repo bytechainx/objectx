@@ -54,11 +54,23 @@ pub(crate) fn parse_delete_result(xml: &str) -> OssResult<DeleteObjectsResult> {
                 path.push(name);
                 text.clear();
             }
+            Ok(Event::Empty(empty)) => {
+                let name = local_name(empty.local_name().as_ref());
+                if path.is_empty() && name == "DeleteResult" {
+                    root_seen = true;
+                }
+            }
             Ok(Event::Text(chunk)) => {
                 let decoded = chunk.xml_content(XML_VERSION).map_err(|error| {
                     OssError::Serialization(format!("DeleteResult 文本解码失败: {error}"))
                 })?;
                 text.push_str(&decoded);
+            }
+            Ok(Event::CData(chunk)) => {
+                let decoded = std::str::from_utf8(chunk.as_ref()).map_err(|error| {
+                    OssError::Serialization(format!("DeleteResult CDATA 解码失败: {error}"))
+                })?;
+                text.push_str(decoded);
             }
             Ok(Event::End(_)) => {
                 let current: Vec<&str> = path.iter().map(String::as_str).collect();
@@ -209,4 +221,34 @@ pub(crate) fn validate_complete_parts(parts: &[(u32, String)]) -> OssResult<()> 
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_delete_result_handles_self_closing_cdata_and_errors() {
+        let empty = parse_delete_result("<DeleteResult/>").expect("自闭合根元素有效");
+        assert!(empty.deleted.is_empty() && empty.errors.is_empty());
+
+        let cdata = parse_delete_result(
+            "<DeleteResult><Deleted><Key><![CDATA[a&b.txt]]></Key></Deleted></DeleteResult>",
+        )
+        .expect("CDATA 应正常解码");
+        assert_eq!(cdata.deleted, vec!["a&b.txt"]);
+
+        let xml = build_delete_multiple_objects_xml(&["a&b".to_owned(), "dir/<x>".to_owned()]);
+        assert!(xml.contains("<Key>a&amp;b</Key>"));
+        assert!(xml.contains("<Key>dir/&lt;x&gt;</Key>"));
+
+        assert!(matches!(
+            parse_delete_result("<Other/>"),
+            Err(OssError::Serialization(_))
+        ));
+        assert!(matches!(
+            parse_delete_result("<DeleteResult><Deleted>"),
+            Err(OssError::Serialization(_))
+        ));
+    }
 }

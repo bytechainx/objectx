@@ -4,12 +4,12 @@
     clippy::panic,
     clippy::unreachable
 )]
-//! live 真连云（s3x）：需先 `source /home/workspace/bytechainx/.config/s3x.env`。
+//! live 真连云（objectx::s3）：需先 `source /home/workspace/bytechainx/.config/objectx-s3.env`。
 //!
 //! 全部用例 `#[ignore]`，默认不跑（CI 行为不变）。显式运行：
 //!
 //! ```bash
-//! set -a; source /home/workspace/bytechainx/.config/s3x.env; set +a
+//! set -a; source /home/workspace/bytechainx/.config/objectx-s3.env; set +a
 //! CARGO_TARGET_DIR=/home/workspace/bytechainx/.cargo/target \
 //!   cargo test --test live_s3 -- --ignored --test-threads=1
 //! ```
@@ -85,9 +85,9 @@ fn unique_dir(use_case: &str) -> String {
     format!("{}{}/{}/", run_prefix(), nanos(), use_case)
 }
 
-/// 从真实环境变量加载配置（调用前须 `source` s3x.env）。
+/// 从真实环境变量加载配置（调用前须注入 `FOUNDATIONX_OBJECTX_S3_*`）。
 fn env_config() -> S3Config {
-    S3Config::from_env().expect("FOUNDATIONX_OBJECTX_S3_* 必须已注入（先 source s3x.env）")
+    S3Config::from_env().expect("FOUNDATIONX_OBJECTX_S3_* 必须已注入")
 }
 
 /// 尽力清理：只删除本用例先拼好变量的自建键。
@@ -851,7 +851,7 @@ fn live_pure_helpers_and_builders() {
         "查询串必须按键排序"
     );
 
-    // XML 纯函数：批量删除**无网络面**（客户端不提供该方法），仅纯断言。
+    // XML 纯函数：仅纯断言（网络面在 live_batch_objects_roundtrip）。
     let keys = [
         ObjectKey::new("x&y").expect("合法键"),
         ObjectKey::new("z").expect("合法键"),

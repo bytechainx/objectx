@@ -12,12 +12,6 @@
 //! // SPEC-MAP: S-4 | 4. 安全约定 | assert_security_contracts
 //! // SPEC-MAP: S-5 | 5. 验收 | assert_acceptance
 //! // SPEC-MAP: S-6 | 6. 质量门禁约束 | assert_quality_gates
-//! // SPEC-MAP: S-1 | 1. 定位 | assert_positioning
-//! // SPEC-MAP: S-2 | 2. 字段治理 / 数据约定 | assert_field_and_data_governance
-//! // SPEC-MAP: S-3 | 3. 资源治理 | assert_resource_governance
-//! // SPEC-MAP: S-4 | 4. 安全约定 | assert_security_contracts
-//! // SPEC-MAP: S-5 | 5. 验收 | assert_acceptance
-//! // SPEC-MAP: S-6 | 6. 质量门禁约束 | assert_quality_gates
 
 mod oss {
     use std::time::Duration;
@@ -573,6 +567,7 @@ mod s3 {
         let standard = standard_doc();
         for command in [
             "cargo fmt --all --check",
+            "cargo test",
             "cargo test --all-targets",
             "cargo clippy --all-targets -- -D warnings",
             "cargo package --no-verify",
@@ -598,12 +593,33 @@ mod s3 {
             "E2E",
             "tests/tdd_contracts.rs",
             "tests/sdd_spec.rs",
+            "tests/e2e_oss.rs",
             "tests/e2e_s3.rs",
+            "tests/e2e_minio.rs",
+            "tests/live_oss.rs",
+            "tests/live_s3.rs",
+            "tests/live_minio.rs",
             "benches/hot_path_s3.rs",
         ] {
             assert!(
                 standard.contains(coverage),
                 "覆盖清单 {coverage:?} 必须登记在 docs/标准.md"
+            );
+        }
+        for file in [
+            "tests/tdd_contracts.rs",
+            "tests/sdd_spec.rs",
+            "tests/aidd_boundary.rs",
+            "tests/e2e_oss.rs",
+            "tests/e2e_s3.rs",
+            "tests/e2e_minio.rs",
+            "tests/live_oss.rs",
+            "tests/live_s3.rs",
+            "tests/live_minio.rs",
+        ] {
+            assert!(
+                std::path::Path::new(MANIFEST).join(file).is_file(),
+                "缺失标准.md §5 声明的测试文件：{file}"
             );
         }
     }
@@ -613,12 +629,19 @@ mod s3 {
     #[test]
     fn assert_quality_gates() {
         let lib = std::fs::read_to_string(format!("{MANIFEST}/src/lib.rs")).expect("src/lib.rs");
-        for attribute in ["#![forbid(unsafe_code)]", "#![deny(missing_docs)]"] {
+        for attribute in [
+            "#![forbid(unsafe_code)]",
+            "#![deny(missing_docs)]",
+            "#![deny(unreachable_pub)]",
+        ] {
             assert!(lib.contains(attribute), "crate 级属性不得移除：{attribute}");
         }
         assert!(
-            lib.contains("public_api_surface"),
-            "公共 API 面必须由 lib.rs 的逐项点名测试锁定"
+            lib.contains("public_api_surface")
+                && lib.contains("MinioClient")
+                && lib.contains("OssClient")
+                && lib.contains("S3Client"),
+            "公共 API 面必须由 lib.rs 的三后端逐项点名测试锁定"
         );
         for doc in ["docs/API.md", "docs/标准.md"] {
             assert!(
@@ -639,12 +662,20 @@ mod minio {
     //! MinIO 后端 SDD 对照补充（特性 002）：章节映射由 `mod oss` / `mod s3`
     //! 的 SPEC-MAP 表覆盖；此处补 MinIO 语义默认值的可执行断言。
 
-    use objectx::minio::{MinioConfig, ENV_PREFIX};
+    use objectx::minio::{
+        MinioClient, MinioConfig, ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP, ENV_PREFIX,
+    };
+    use objectx::s3::{ObjectKey, S3Error, MAX_DELETE_OBJECTS};
 
     #[test]
     fn assert_minio_defaults_and_env_prefix() {
-        // 标准.md §1 定位 / §2 字段治理：MinIO 默认形态与环境前缀。
+        // 标准.md §1 定位 / §2 字段治理：MinIO 默认形态、环境前缀、TOML 拒绝凭据与批量上界。
         assert_eq!(ENV_PREFIX, "FOUNDATIONX_OBJECTX_MINIO_");
+        assert_eq!(
+            ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP,
+            "FOUNDATIONX_OBJECTX_MINIO_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP"
+        );
+        assert_eq!(MAX_DELETE_OBJECTS, 1_000);
         let config = MinioConfig::builder()
             .bucket("minio-bucket")
             .access_key_id("i")
@@ -655,5 +686,13 @@ mod minio {
         assert_eq!(inner.endpoint.as_deref(), Some("http://localhost:9000"));
         assert_eq!(inner.region, "us-east-1");
         assert!(inner.force_path_style);
+        assert!(matches!(
+            MinioConfig::from_toml(
+                "bucket = \"b\"\naccess_key_id = \"i\"\naccess_key_secret = \"s\"\n"
+            ),
+            Err(S3Error::Config(_))
+        ));
+        let _ = MinioClient::new(config).expect("同步构造成功");
+        let _ = ObjectKey::new("minio/k.txt").expect("合法键");
     }
 }

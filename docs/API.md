@@ -19,7 +19,7 @@
 | 预签名 | `presign_url`、`presign_url_with_token`、`PresignOptions` | query-string 方式签名的临时 URL |
 | 凭据 | `CredentialProvider`、`OssCredentials`、`StaticCredentialProvider`、`StsCredentialProvider`、`StsConfig`、`sts_config_from_env` | 凭据轮换抽象与 STS `AssumeRole` 自动刷新 |
 | 生命周期 | `LifecycleRule`、`LifecycleStatus` | bucket 生命周期规则（对象过期 / 未完成分片自动中止） |
-| 数据形态 | `ObjectKey`、`ObjectMeta`、`UploadOptions`、`DownloadOptions`、`ByteStream`、`byte_stream_from_bytes` | 已校验对象键、元数据、读写选项与下载流 |
+| 数据形态 | `ObjectKey`、`ObjectMeta`、`PutObjectOutput`、`UploadOptions`、`DownloadOptions`、`ByteStream`、`byte_stream_from_bytes` | 已校验对象键、元数据、写入回执、读写选项与下载流 |
 | 重试 | `RetryConfig`、`default_retry_config`、`is_oss_retryable`、`with_retry`、`with_retry_deadline` | 指数退避 + 抖动，可加总 deadline |
 | Multipart 常量 | `MAX_MULTIPART_PARTS`、`MAX_MULTIPART_PART_BYTES`、`MIN_MULTIPART_PART_BYTES`、`MAX_OBJECT_KEY_BYTES`、`ORPHAN_AUDIT_CAPACITY`、`MultipartOrphanAudit` | 分片上界与孤儿分片审计 |
 
@@ -30,7 +30,7 @@
 | 配置 | `S3Config` / `S3ConfigBuilder` | `from_env`（前缀 `FOUNDATIONX_OBJECTX_S3_`）/ `from_toml` / `validate` / `builder` / `effective_endpoint` / `bucket_url` / `object_url` |
 | 端点 | `aws_endpoint_for_region` | AWS 官方区域端点推导 |
 | 客户端 | `S3Client` | `new`（同步）/ `connect`（异步，只校验构造）/ `connect_from_env` / `ping` / `health_check` + `put_object` / `put_object_stream` / `get_object` / `get_object_bytes` / `delete_object` / `head_object` / `list_objects_v2` / `put_objects` / `get_objects` / `delete_objects` |
-| 批量 | `BatchItem`、`MAX_DELETE_OBJECTS` | `put_objects`/`get_objects` 扇出逐项成败、`delete_objects` 走 `DeleteObjects`（单次 ≤1000 键自动分块，`Content-MD5` 自动计算，逐键结果合并） |
+| 批量 | `BatchItem`、`DeleteError`、`DeleteObjectsResult`、`MAX_DELETE_OBJECTS` | `put_objects`/`get_objects` 扇出逐项成败、`delete_objects` 走 `DeleteObjects`（单次 ≤1000 键自动分块，`Content-MD5` 自动计算，逐键结果合并） |
 | 健康 | `S3Health` | `healthy` / `endpoint` / `bucket` / `latency_ms` |
 | 对象键 | `ObjectKey` | 已校验：非空、无前导 `/`、无 `..`、无控制字符、≤ 1024 字节 |
 | 数据形态 | `ObjectMeta` / `UploadOptions` / `DownloadOptions` / `ByteStream` / `byte_stream_from_bytes` | 元数据、读写选项与下载流 |
@@ -55,9 +55,9 @@
 
 | 主题 | 类型 / 函数 | 说明 |
 | --- | --- | --- |
-| 常量 | `DEFAULT_ENDPOINT` / `DEFAULT_REGION` / `ENV_*` | `ENV_*` 前缀 `FOUNDATIONX_OBJECTX_MINIO_` |
-| 配置 | `MinioConfig` / `MinioConfigBuilder` | `builder()` / `from_env()` / `s3_config()` / `into_s3_config()` |
-| 客户端 | `MinioClient` | `new` / `connect` / `connect_from_env` / `config` / `s3_client` + 数据面方法（与 `S3Client` 同形，返回 `S3Result`） |
+| 常量 | `DEFAULT_ENDPOINT` / `DEFAULT_REGION` / `ENV_*` | `ENV_*` 前缀 `FOUNDATIONX_OBJECTX_MINIO_`（含 `ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP`） |
+| 配置 | `MinioConfig` / `MinioConfigBuilder` | `builder()` / `from_env()` / `from_toml()` / `validate()` / `s3_config()` / `into_s3_config()` |
+| 客户端 | `MinioClient` | `new` / `connect` / `connect_from_env` / `config` / `s3_client` + 单对象方法 + `put_objects` / `get_objects`（返回 `Vec<BatchItem<...>>`）/ `delete_objects`（返回 `S3Result<DeleteObjectsResult>`） |
 
 ## 最小用法
 

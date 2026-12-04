@@ -48,7 +48,7 @@ pub(crate) fn object_url(base: &Url, key: &str) -> OssResult<Url> {
     Ok(url)
 }
 
-/// key 归一化与校验：去首尾空白与前导 `/`，拒绝空、`..` 与超长。
+/// key 归一化与校验：去首尾空白与前导 `/`，拒绝空、`..`、控制字符与超长。
 pub(crate) fn normalize_key(key: &str) -> OssResult<String> {
     let normalized = key.trim().trim_start_matches('/');
     if normalized.is_empty() {
@@ -56,6 +56,9 @@ pub(crate) fn normalize_key(key: &str) -> OssResult<String> {
     }
     if normalized.contains("..") {
         return Err(OssError::Config("object key 不得包含 '..'".into()));
+    }
+    if normalized.chars().any(char::is_control) {
+        return Err(OssError::Config("object key 不得包含控制字符".into()));
     }
     if normalized.len() > MAX_OBJECT_KEY_BYTES {
         return Err(OssError::Config(format!(

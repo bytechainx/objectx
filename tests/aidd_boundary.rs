@@ -22,8 +22,11 @@
 //! // AIDD: 瞬时错误码优先于状态码 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 重试分类 | 结论=保留
 //! // AIDD: 不可达端点数据面 fail-closed | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 鉴权/连通语义 | 结论=保留
 //! // AIDD: 百分号编码与规范化 URI | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §2 编码规则 | 结论=保留
-//! // AIDD: MinioConfig Debug 不回显 access_key_secret | 来源=AI | 复核=待人审/2026-12-03 | 依据=标准.md §4 凭据脱敏 | 结论=保留
-//! // AIDD: MinioConfig 非法数值环境变量静默回落默认 | 来源=AI | 复核=待人审/2026-12-03 | 依据=标准.md §2 配置加载语义 | 结论=保留
+//! // AIDD: MinioConfig Debug 不回显 access_key_secret | 来源=AI | 复核=待Owner复核/2026-12-04 | 依据=标准.md §4 凭据脱敏 | 结论=保留
+//! // AIDD: MinioConfig 非法数值/布尔环境变量 fail-closed | 来源=AI | 复核=待Owner复核/2026-12-04 | 依据=标准.md §2 配置加载语义 | 结论=保留
+//! // AIDD: MinioConfig::from_toml 拒绝凭据字段 | 来源=AI | 复核=待Owner复核/2026-12-04 | 依据=标准.md §4 凭据注入 | 结论=保留
+//! // AIDD: 批量删除非法 key 前置 fail-closed | 来源=AI | 复核=待Owner复核/2026-12-04 | 依据=标准.md §2 批量数据面约定 | 结论=保留
+//! // AIDD: OssPool 批量统计不双计 | 来源=AI | 复核=待Owner复核/2026-12-04 | 依据=标准.md §2 统计与连接池 | 结论=保留
 
 mod oss {
     use std::time::Duration;
@@ -258,6 +261,52 @@ mod oss {
             presign_url("https://oss.example.com", "b", "k", "id", "sec", &options).unwrap();
         let put_url = presign_url("https://oss.example.com", "b", "k", "id", "sec", &put).unwrap();
         assert_ne!(get_url, put_url, "方法不同则签名必须不同");
+    }
+
+    #[tokio::test]
+    async fn batch_delete_invalid_key_fail_closed() {
+        let cfg = OssConfig::builder()
+            .endpoint("https://oss-cn-hangzhou.aliyuncs.com")
+            .bucket("demo-bucket")
+            .access_key_id("id")
+            .access_key_secret("sec")
+            .build()
+            .expect("config");
+        let client = OssClient::new(cfg).expect("client");
+        let err = client
+            .delete_objects(&["ok.txt", "bad\nkey"])
+            .await
+            .expect_err("控制字符 key 必须前置 fail-closed");
+        assert!(matches!(err, OssError::Config(_)), "{err:?}");
+    }
+
+    #[tokio::test]
+    async fn oss_pool_batch_stats_no_double_count() {
+        let cfg = OssConfig::builder()
+            .endpoint("http://localhost:1")
+            .bucket("demo-bucket")
+            .access_key_id("id")
+            .access_key_secret("sec")
+            .build()
+            .expect("config");
+        let pool = objectx::oss::OssPool::new(cfg).expect("pool");
+        pool.close();
+        let puts = pool
+            .put_objects(
+                &[
+                    ("k1", Bytes::from_static(b"1")),
+                    ("k2", Bytes::from_static(b"2")),
+                ],
+                &Default::default(),
+            )
+            .await;
+        assert_eq!(puts.len(), 2);
+        assert!(puts
+            .iter()
+            .all(|item| matches!(item.result, Err(OssError::Unsupported(_)))));
+        let stats = pool.stats();
+        assert_eq!(stats.puts_ok, 0);
+        assert_eq!(stats.puts_err, 2, "2 项失败不得被外层再加 1 次：{stats:?}");
     }
 }
 
@@ -634,14 +683,15 @@ mod minio {
 
     use objectx::minio::MinioConfig;
     use objectx::minio::{
-        ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET, ENV_BUCKET, ENV_CONNECT_TIMEOUT_MS, ENV_ENDPOINT,
-        ENV_FORCE_PATH_STYLE, ENV_MAX_IN_FLIGHT, ENV_MAX_RETRIES, ENV_REGION,
-        ENV_REQUEST_TIMEOUT_MS, ENV_SESSION_TOKEN, ENV_USER_AGENT,
+        ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET, ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP, ENV_BUCKET,
+        ENV_CONNECT_TIMEOUT_MS, ENV_ENDPOINT, ENV_FORCE_PATH_STYLE, ENV_MAX_IN_FLIGHT,
+        ENV_MAX_RETRIES, ENV_REGION, ENV_REQUEST_TIMEOUT_MS, ENV_SESSION_TOKEN, ENV_USER_AGENT,
     };
+    use objectx::s3::S3Error;
 
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    const ALL_ENV: [&str; 12] = [
+    const ALL_ENV: [&str; 13] = [
         ENV_ENDPOINT,
         ENV_REGION,
         ENV_BUCKET,
@@ -649,6 +699,7 @@ mod minio {
         ENV_ACCESS_KEY_SECRET,
         ENV_SESSION_TOKEN,
         ENV_FORCE_PATH_STYLE,
+        ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP,
         ENV_REQUEST_TIMEOUT_MS,
         ENV_CONNECT_TIMEOUT_MS,
         ENV_MAX_RETRIES,
@@ -681,18 +732,35 @@ mod minio {
     }
 
     #[test]
-    fn minio_env_invalid_number_falls_back() {
-        // env_u64 对非法数值返回 None → 沿用 builder 默认，不报错也不放大。
+    fn minio_env_invalid_number_and_bool_rejected() {
         let _guard = env_guard();
-        let baseline = valid_config();
         std::env::set_var(ENV_BUCKET, "env-bucket");
         std::env::set_var(ENV_ACCESS_KEY_ID, "env-key");
         std::env::set_var(ENV_ACCESS_KEY_SECRET, "env-secret");
+
         std::env::set_var(ENV_MAX_RETRIES, "not-a-number");
-        let config = MinioConfig::from_env().expect("非法数值应回落默认而非报错");
-        assert_eq!(
-            config.s3_config().max_retries,
-            baseline.s3_config().max_retries
+        let num_err = MinioConfig::from_env().expect_err("非法数值必须返回 S3Error::Config");
+        assert!(matches!(num_err, S3Error::Config(_)), "{num_err:?}");
+        assert!(
+            !num_err.to_string().contains("not-a-number"),
+            "不得回显非法 env 取值"
         );
+
+        std::env::remove_var(ENV_MAX_RETRIES);
+        std::env::set_var(ENV_FORCE_PATH_STYLE, "definitely-not-bool");
+        let bool_err = MinioConfig::from_env().expect_err("非法布尔必须返回 S3Error::Config");
+        assert!(matches!(bool_err, S3Error::Config(_)), "{bool_err:?}");
+        assert!(!bool_err.to_string().contains("definitely-not-bool"));
+    }
+
+    #[test]
+    fn minio_from_toml_rejects_secrets() {
+        for bad in [
+            "bucket = \"b\"\naccess_key_id = \"id\"\naccess_key_secret = \"sec\"\n",
+            "bucket = \"b\"\naccess_key_id = \"id\"\nsession_token = \"tok\"\n",
+        ] {
+            let err = MinioConfig::from_toml(bad).expect_err("TOML 凭据字段必须拒绝");
+            assert!(matches!(err, S3Error::Config(_)), "{err:?}");
+        }
     }
 }

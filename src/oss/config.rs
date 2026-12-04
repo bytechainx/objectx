@@ -68,7 +68,7 @@ const DEFAULT_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(5);
 /// `security_token` 完全隐藏，可安全打印到日志。
 ///
 /// 非 secret 字段为 `pub`；`access_key_secret` 与 `security_token` 仅经
-/// [`OssConfig::access_key_secret`] / [`OssConfig::security_token`] 在 crate 内读取，
+/// `OssConfig::access_key_secret` / `OssConfig::security_token` 在 crate 内读取，
 /// 带外分享配置（例如日志、指标、序列化）不会泄露凭据。
 ///
 /// ```
@@ -566,7 +566,7 @@ bucket = "demo-bucket"
     #[test]
     fn missing_toml_file_is_io_error() {
         let missing =
-            std::env::temp_dir().join(format!("ossx-missing-{}.toml", std::process::id()));
+            std::env::temp_dir().join(format!("objectx-oss-missing-{}.toml", std::process::id()));
         let error = OssConfig::from_toml_file(&missing).expect_err("missing file");
         assert!(matches!(error, OssError::Io(_)), "{error:?}");
         assert!(error.to_string().contains("不可读"));

@@ -58,11 +58,31 @@ pub mod s3;
 
 #[cfg(test)]
 mod public_api_surface {
-    /// 三后端模块在 crate 根均可达。
+    /// 三后端核心配置、客户端、批量模型与错误类型在 crate 根均可达且可绑定。
     #[test]
     fn backends_are_reachable() {
         let _ = std::any::type_name::<crate::oss::OssClient>();
+        let _ = std::any::type_name::<crate::oss::OssPool>();
+        let _ = std::any::type_name::<crate::oss::OssConfig>();
+        let _ = std::any::type_name::<crate::oss::OssError>();
+        let _ = std::any::type_name::<crate::oss::BatchItem<crate::oss::PutObjectOutput>>();
+        let _ = std::any::type_name::<crate::oss::DeleteObjectsResult>();
+
         let _ = std::any::type_name::<crate::s3::S3Client>();
+        let _ = std::any::type_name::<crate::s3::S3Config>();
+        let _ = std::any::type_name::<crate::s3::S3Error>();
+        let _ = std::any::type_name::<crate::s3::ObjectKey>();
+        let _ = std::any::type_name::<crate::s3::BatchItem<crate::s3::ObjectMeta>>();
+        let _ = std::any::type_name::<crate::s3::DeleteObjectsResult>();
+
         let _ = std::any::type_name::<crate::minio::MinioClient>();
+        let _ = std::any::type_name::<crate::minio::MinioConfig>();
+        let _ = std::any::type_name::<crate::minio::MinioConfigBuilder>();
+        let _ = crate::minio::MinioConfig::from_toml;
+        let _ = crate::minio::MinioConfig::from_env;
+        let _ = crate::minio::MinioClient::connect_from_env;
+        let _ = crate::minio::MinioClient::put_objects;
+        let _ = crate::minio::MinioClient::get_objects;
+        let _ = crate::minio::MinioClient::delete_objects;
     }
 }

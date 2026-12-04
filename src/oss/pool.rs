@@ -203,14 +203,14 @@ impl OssPool {
     /// 批量上传：对每个 `(key, data)` 并发执行 [`put_object_with`](Self::put_object_with)。
     ///
     /// 每项独立成败，返回顺序与 `items` 一致；单项失败不影响其它项。
-    /// 统计按「全部成功」计一次 put。
+    /// 统计由 `put_object_with` 按每项实际成败计入 `puts_ok` / `puts_err`。
     #[tracing::instrument(skip(self, items, options))]
     pub async fn put_objects(
         &self,
         items: &[(&str, Bytes)],
         options: &UploadOptions,
     ) -> Vec<BatchItem<PutObjectOutput>> {
-        let results = futures_util::future::join_all(items.iter().map(|(key, data)| {
+        futures_util::future::join_all(items.iter().map(|(key, data)| {
             let key = (*key).to_string();
             let data = data.clone();
             async move {
@@ -218,28 +218,23 @@ impl OssPool {
                 BatchItem { key, result }
             }
         }))
-        .await;
-        let all_ok = results.iter().all(|item| item.result.is_ok());
-        self.record(&self.inner.puts_ok, &self.inner.puts_err, all_ok);
-        results
+        .await
     }
 
     /// 批量下载：对每个 key 并发执行 [`get_object`](Self::get_object)。
     ///
-    /// 每项独立成败，返回顺序与 `keys` 一致。统计按「全部成功」计一次 get。
+    /// 每项独立成败，返回顺序与 `keys` 一致。统计由 `get_object` 按每项实际成败计入
+    /// `gets_ok` / `gets_err`。
     #[tracing::instrument(skip(self, keys))]
     pub async fn get_objects(&self, keys: &[&str]) -> Vec<BatchItem<Bytes>> {
-        let results = futures_util::future::join_all(keys.iter().map(|key| async move {
+        futures_util::future::join_all(keys.iter().map(|key| async move {
             let result = self.get_object(*key).await;
             BatchItem {
                 key: (*key).to_owned(),
                 result,
             }
         }))
-        .await;
-        let all_ok = results.iter().all(|item| item.result.is_ok());
-        self.record(&self.inner.gets_ok, &self.inner.gets_err, all_ok);
-        results
+        .await
     }
 
     /// 批量删除：`DeleteMultipleObjects` 协议调用，键数超过

@@ -450,6 +450,8 @@ mod tests {
         assert!(normalize_key("").is_err());
         assert!(normalize_key("  /  ").is_err());
         assert!(normalize_key("a/../b").is_err());
+        assert!(normalize_key("a\nb").is_err());
+        assert!(normalize_key("a\0b").is_err());
         assert_eq!(normalize_key("/a/b").expect("trim"), "a/b");
         assert!(normalize_key(&"x".repeat(MAX_OBJECT_KEY_BYTES)).is_ok());
         assert!(normalize_key(&"x".repeat(MAX_OBJECT_KEY_BYTES + 1)).is_err());

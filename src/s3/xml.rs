@@ -174,8 +174,8 @@ fn apply_list_element(
 
 /// 构造 `DeleteObjects` 请求体（`POST /{bucket}?delete`）。
 ///
-/// 注意：S3 要求该接口额外附带 `Content-MD5`（或等价的校验和头），本 crate
-/// 不引入摘要依赖，因此只提供请求体构造与结果解析，由调用方决定如何补齐该校验头。
+/// 本函数只构造 XML 请求体；调用 [`S3Client::delete_objects`](crate::s3::S3Client::delete_objects)
+/// 时会自动计算 `Content-MD5` 校验头并提交。
 #[must_use]
 pub fn build_delete_objects_body(keys: &[ObjectKey]) -> String {
     let mut body = String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Delete>");
@@ -209,11 +209,23 @@ pub fn parse_delete_objects(xml: &str) -> S3Result<DeleteObjectsResult> {
                 path.push(name);
                 text.clear();
             }
+            Ok(Event::Empty(empty)) => {
+                let name = local_name(empty.local_name().as_ref());
+                if path.is_empty() && name == "DeleteResult" {
+                    root_seen = true;
+                }
+            }
             Ok(Event::Text(chunk)) => {
                 let decoded = chunk
                     .xml_content(XML_VERSION)
                     .map_err(|error| serialization("DeleteObjects 文本节点解码失败", &error))?;
                 text.push_str(&decoded);
+            }
+            Ok(Event::CData(chunk)) => {
+                let decoded = std::str::from_utf8(chunk.as_ref()).map_err(|error| {
+                    S3Error::Serialization(format!("DeleteObjects CDATA 解码失败: {error}"))
+                })?;
+                text.push_str(decoded);
             }
             Ok(Event::End(_)) => {
                 let current: Vec<&str> = path.iter().map(String::as_str).collect();
@@ -472,6 +484,15 @@ mod tests {
         assert_eq!(parsed.errors[0].message, "Access Denied");
 
         assert!(parse_delete_objects("<nope/>").is_err());
+
+        let empty = parse_delete_objects("<DeleteResult/>").expect("自闭合根元素有效");
+        assert!(empty.deleted.is_empty() && empty.errors.is_empty());
+
+        let cdata = parse_delete_objects(
+            "<DeleteResult><Deleted><Key><![CDATA[a&b.txt]]></Key></Deleted></DeleteResult>",
+        )
+        .expect("CDATA 应正常解码");
+        assert_eq!(cdata.deleted, vec!["a&b.txt"]);
     }
 
     #[test]

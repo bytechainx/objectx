@@ -18,13 +18,14 @@ S3 兼容）、`minio`（MinIO）。由原 `ossx` 与 `s3x` 两仓合并而来�
 ## 特性
 
 - **`oss` 数据面**：`put_object` / `get_object` / `head_object` / `delete_object` /
-  `list_objects`（V2 + 翻页）、分片上传、bucket 生命周期规则、STS `AssumeRole`
-  凭据自动刷新、`OssPool` 连接池统计、`put_stream` / `get_stream` 流式传输
+  `list_objects`（V2 + 翻页）、`put_objects` / `get_objects` / `delete_objects`、
+  分片上传、bucket 生命周期规则、STS `AssumeRole` 凭据自动刷新、`OssPool` 连接池统计与批量委托、`put_stream` / `get_stream` 流式传输
 - **`s3` 数据面**：`put_object` / `put_object_stream` / `get_object` /
   `get_object_bytes` / `delete_object` / `head_object` / `list_objects_v2` /
-  `ping` / `health_check`；virtual-hosted（默认）与 path-style 双寻址
-- **`minio` 数据面**：与 `s3` 同形（`put_object` / `get_object` / …），MinIO 形态
-  默认值收敛在 `MinioConfig`，转成 `S3Config` 后复用 `s3` 实现
+  `put_objects` / `get_objects` / `delete_objects` / `ping` / `health_check`；
+  virtual-hosted（默认）与 path-style 双寻址
+- **`minio` 数据面**：与 `s3` 同形（含 `put_objects` / `get_objects` / `delete_objects`），
+  MinIO 形态默认值收敛在 `MinioConfig`，转成 `S3Config` 后复用 `s3` 实现
 - **预签名 URL**：`oss` 的 `presign_url(_with_token)` 与 `s3` 的
   `presign_get` / `presign_put` / `presign_url`，有效期各有上界约束
 - **治理**：并发信号量背压、单请求超时、整操作 deadline、指数退避 + 抖动重试、

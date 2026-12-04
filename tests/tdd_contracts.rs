@@ -18,6 +18,9 @@
 //! // TDD-PROBE: OssClient::delete_objects | 变异：非法 key 不再前置整体拒绝 | 红=delete_objects_rejects_invalid_key_before_network | 绿=delete_objects_rejects_invalid_key_before_network
 //! // TDD-PROBE: OssClient::put_objects | 变异：批量结果顺序与请求不一致 | 红=put_get_objects_fan_out_per_item | 绿=put_get_objects_fan_out_per_item
 //! // TDD-PROBE: OssClient::get_objects | 变异：批量结果顺序与请求不一致 | 红=put_get_objects_fan_out_per_item | 绿=put_get_objects_fan_out_per_item
+//! // TDD-PROBE: OssPool::put_objects | 变异：批量上传统计双计或顺序错乱 | 红=oss_pool_batch_stats_and_order | 绿=oss_pool_batch_stats_and_order
+//! // TDD-PROBE: OssPool::get_objects | 变异：批量下载统计双计或顺序错乱 | 红=oss_pool_batch_stats_and_order | 绿=oss_pool_batch_stats_and_order
+//! // TDD-PROBE: OssPool::delete_objects | 变异：池化批量删除吞掉逐键错误 | 红=oss_pool_delete_objects_merges_and_counts | 绿=oss_pool_delete_objects_merges_and_counts
 //! // TDD-PROBE: sign_v1 | 变异：签名串少一个换行分隔符 | 红=sign_v1_matches_known_vector | 绿=sign_v1_matches_known_vector
 //! // TDD-PROBE: OssError::is_retryable | 变异：鉴权失败降级也被判可重试 | 红=error_is_retryable_by_classification | 绿=error_is_retryable_by_classification
 //! // TDD-PROBE: S3Config::from_env | 变异：必填环境变量缺失时回落到默认值 | 红=from_env_requires_credentials | 绿=from_env_requires_credentials
@@ -36,10 +39,16 @@
 //! // TDD-PROBE: presign_get | 变异：有效期不再收敛到上限 | 红=presign_get_signs_and_clamps_expiry | 绿=presign_get_signs_and_clamps_expiry
 //! // TDD-PROBE: S3Error::is_retryable | 变异：瞬时错误码不再优先于状态码 | 红=error_is_retryable_matrix | 绿=error_is_retryable_matrix
 //! // TDD-PROBE: MinioConfig::from_env | 变异：缺失必填凭据时回落默认值放行 | 红=minio_from_env_requires_credentials | 绿=minio_from_env_requires_credentials
+//! // TDD-PROBE: MinioConfig::validate | 变异：非法的空 bucket 配置也被放行 | 红=minio_validate_and_from_toml_enforce_contracts | 绿=minio_validate_and_from_toml_enforce_contracts
+//! // TDD-PROBE: MinioConfig::from_toml | 变异：TOML 含 access_key_secret 被静默放行 | 红=minio_validate_and_from_toml_enforce_contracts | 绿=minio_validate_and_from_toml_enforce_contracts
 //! // TDD-PROBE: MinioConfig::builder | 变异：默认 endpoint 指向非 loopback | 红=minio_builder_defaults_are_local | 绿=minio_builder_defaults_are_local
 //! // TDD-PROBE: MinioClient::new | 变异：非法配置也能构造客户端 | 红=minio_client_new_and_connect_do_not_network | 绿=minio_client_new_and_connect_do_not_network
 //! // TDD-PROBE: MinioClient::connect | 变异：connect 发起网络请求 | 红=minio_client_new_and_connect_do_not_network | 绿=minio_client_new_and_connect_do_not_network
+//! // TDD-PROBE: MinioClient::connect_from_env | 变异：环境变量缺失或非法数值回落默认 | 红=minio_connect_from_env_fails_closed_on_invalid | 绿=minio_connect_from_env_fails_closed_on_invalid
 //! // TDD-PROBE: MinioClient::ping | 变异：挂起端点被当作可达 | 红=minio_ping_surfaces_unreachable | 绿=minio_ping_surfaces_unreachable
+//! // TDD-PROBE: MinioClient::put_objects | 变异：批量上传结果顺序或逐项成败错乱 | 红=minio_batch_put_get_delete_roundtrip | 绿=minio_batch_put_get_delete_roundtrip
+//! // TDD-PROBE: MinioClient::get_objects | 变异：批量下载未保留逐项键与载荷 | 红=minio_batch_put_get_delete_roundtrip | 绿=minio_batch_put_get_delete_roundtrip
+//! // TDD-PROBE: MinioClient::delete_objects | 变异：MinIO 批量删除吞掉逐键错误 | 红=minio_batch_put_get_delete_roundtrip | 绿=minio_batch_put_get_delete_roundtrip
 
 mod oss {
     use std::io::{Read, Write};
@@ -50,11 +59,11 @@ mod oss {
     use bytes::Bytes;
     use objectx::oss::{
         authorization_header, canonicalized_resource, is_oss_retryable, sign_v1, split_parts,
-        OssClient, OssConfig, OssError, UploadOptions, ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET,
-        ENV_ACQUIRE_TIMEOUT_MS, ENV_BUCKET, ENV_ENDPOINT, ENV_MAX_BUFFER_BYTES,
-        ENV_MAX_ERROR_BODY_BYTES, ENV_MAX_IN_FLIGHT, ENV_MAX_OBJECT_BYTES,
+        OssClient, OssConfig, OssError, OssPool, UploadOptions, ENV_ACCESS_KEY_ID,
+        ENV_ACCESS_KEY_SECRET, ENV_ACQUIRE_TIMEOUT_MS, ENV_BUCKET, ENV_ENDPOINT,
+        ENV_MAX_BUFFER_BYTES, ENV_MAX_ERROR_BODY_BYTES, ENV_MAX_IN_FLIGHT, ENV_MAX_OBJECT_BYTES,
         ENV_OPERATION_DEADLINE_MS, ENV_REGION, ENV_REQUEST_TIMEOUT_MS, HARD_MAX_BUFFER_BYTES,
-        HARD_MAX_IN_FLIGHT, HARD_MAX_OBJECT_BYTES,
+        HARD_MAX_IN_FLIGHT, HARD_MAX_OBJECT_BYTES, MAX_DELETE_OBJECTS,
     };
 
     /// 环境变量是进程级共享状态：本文件的 env 用例必须串行。
@@ -676,10 +685,144 @@ operation_deadline_ms = 4000
         let gets = client.get_objects(&["a.txt", "b.txt"]).await;
         assert_eq!(gets.len(), 2);
         assert_eq!(gets[0].key, "a.txt");
+        assert_eq!(gets[1].key, "b.txt");
         for item in &gets {
             let body = item.result.as_ref().expect("批量 get 必须成功");
             assert_eq!(&body[..], b"payload");
         }
+
+        // 单项非法 key 与混合部分失败：合法项继续执行，非法项独立落 Config Err。
+        let mixed = client
+            .put_objects(
+                &[
+                    ("ok.txt", Bytes::from_static(b"1")),
+                    ("../bad.txt", Bytes::from_static(b"2")),
+                ],
+                &UploadOptions::default(),
+            )
+            .await;
+        assert_eq!(mixed.len(), 2);
+        assert!(mixed[0].result.is_ok());
+        assert!(matches!(mixed[1].result, Err(OssError::Config(_))));
+    }
+
+    fn serve_oss_queue(responses: Vec<(&'static str, String)>) -> String {
+        use std::collections::VecDeque;
+        let resolved = resolve_client_host();
+        let (listeners, port) = bind_same_port(&resolved);
+        let queue = Arc::new(Mutex::new(VecDeque::from(responses)));
+        for listener in listeners {
+            let queue = Arc::clone(&queue);
+            let _server = std::thread::spawn(move || loop {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let next = queue.lock().expect("queue").pop_front();
+                let Some((status_line, body)) = next else {
+                    break;
+                };
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                let mut buffer = [0_u8; 2048];
+                let _ = stream.read(&mut buffer);
+                let response = format!(
+                    "{status_line}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+                let _ = stream.flush();
+            });
+        }
+        format!("http://localhost:{port}")
+    }
+
+    /// `OssPool::put_objects` / `get_objects`：每项独立计入 stats（不双计），混合部分失败各自独立。
+    #[tokio::test]
+    async fn oss_pool_batch_stats_and_order() {
+        let endpoint = serve_oss_queue(vec![
+            ("HTTP/1.1 200 OK", String::new()),
+            ("HTTP/1.1 200 OK", String::new()),
+            ("HTTP/1.1 403 Forbidden", "denied".to_owned()),
+            ("HTTP/1.1 200 OK", "v1".to_owned()),
+            ("HTTP/1.1 404 Not Found", "missing".to_owned()),
+        ]);
+        let config = base_builder()
+            .endpoint(endpoint)
+            .max_in_flight(1)
+            .request_timeout(Duration::from_millis(400))
+            .operation_deadline(Duration::from_secs(1))
+            .build()
+            .expect("config");
+        let pool = OssPool::new(config).expect("pool");
+
+        let puts = pool
+            .put_objects(
+                &[
+                    ("p1.txt", Bytes::from_static(b"1")),
+                    ("p2.txt", Bytes::from_static(b"2")),
+                    ("p3.txt", Bytes::from_static(b"3")),
+                    ("../bad.txt", Bytes::from_static(b"4")),
+                ],
+                &UploadOptions::default(),
+            )
+            .await;
+        assert_eq!(puts.len(), 4);
+        assert!(puts[0].result.is_ok());
+        assert!(puts[1].result.is_ok());
+        assert!(matches!(puts[2].result, Err(OssError::Backend(_))));
+        assert!(matches!(puts[3].result, Err(OssError::Config(_))));
+        let stats = pool.stats();
+        assert_eq!(stats.puts_ok, 2, "puts_ok 不得双计：{stats:?}");
+        assert_eq!(
+            stats.puts_err, 1,
+            "puts_err 只计网络阶段失败且不双计：{stats:?}"
+        );
+
+        let gets = pool.get_objects(&["g1.txt", "g2.txt"]).await;
+        assert_eq!(gets.len(), 2);
+        assert_eq!(gets[0].result.as_ref().expect("200"), &b"v1"[..]);
+        assert!(matches!(gets[1].result, Err(OssError::Backend(_))));
+        let stats = pool.stats();
+        assert_eq!(stats.gets_ok, 1, "gets_ok 不得双计：{stats:?}");
+        assert_eq!(stats.gets_err, 1, "gets_err 不得双计：{stats:?}");
+    }
+
+    /// `OssPool::delete_objects` 与 `OssClient::delete_objects`：自闭合 `<DeleteResult/>` 与 >1000 键分块失败。
+    #[tokio::test]
+    async fn oss_pool_delete_objects_merges_and_counts() {
+        let empty_root_ep = serve("HTTP/1.1 200 OK", "<DeleteResult/>", 2);
+        let pool = OssPool::new(
+            base_builder()
+                .endpoint(empty_root_ep)
+                .request_timeout(Duration::from_millis(400))
+                .operation_deadline(Duration::from_secs(1))
+                .build()
+                .expect("config"),
+        )
+        .expect("pool");
+        let empty = pool
+            .delete_objects(&["a.txt"])
+            .await
+            .expect("自闭合 <DeleteResult/> 必须解析成功");
+        assert!(empty.deleted.is_empty() && empty.errors.is_empty());
+        assert_eq!(pool.stats().deletes_ok, 1);
+
+        // 1001 键拆分为 2 个 chunk：第一 chunk 200、第二 chunk 500（重试耗尽）→ 整体返回 Err。
+        let mut responses = vec![(
+            "HTTP/1.1 200 OK",
+            "<DeleteResult><Deleted><Key>k0</Key></Deleted></DeleteResult>".to_owned(),
+        )];
+        for _ in 0..4 {
+            responses.push(("HTTP/1.1 500 Internal Server Error", "boom".to_owned()));
+        }
+        let chunk_ep = serve_oss_queue(responses);
+        let client = loopback_client(&chunk_ep);
+        let keys: Vec<String> = (0..=MAX_DELETE_OBJECTS).map(|i| format!("k{i}")).collect();
+        let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
+        let err = client
+            .delete_objects(&key_refs)
+            .await
+            .expect_err("第二 chunk 失败时整体必须返回 Err");
+        assert!(err.is_retryable(), "{err:?}");
     }
 
     /// `sign_v1`：OSS Signature V1（HMAC-SHA1）已知向量与纯函数形态。
@@ -1181,9 +1324,114 @@ mod s3 {
         let gets = client.get_objects(&keys, &DownloadOptions::default()).await;
         assert_eq!(gets.len(), 2);
         assert_eq!(gets[0].key, "a.txt");
+        assert_eq!(gets[1].key, "b.txt");
         for item in &gets {
             let (_, body) = item.result.as_ref().expect("批量 get 必须成功");
             assert_eq!(&body[..], b"payload");
+        }
+    }
+
+    /// `S3Client` 批量混合失败、>1000 键分块、POST ?delete + Content-MD5 抓包与并发背压。
+    #[tokio::test]
+    async fn s3_batch_mixed_failures_chunking_and_backpressure() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{Arc, Mutex};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let captured = Arc::new(Mutex::new(Vec::<String>::new()));
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_seen = Arc::new(AtomicUsize::new(0));
+
+        let cap_clone = Arc::clone(&captured);
+        let act_clone = Arc::clone(&active);
+        let max_clone = Arc::clone(&max_seen);
+        std::thread::spawn(move || {
+            let mut idx = 0usize;
+            for stream in listener.incoming().flatten() {
+                idx += 1;
+                let cur = act_clone.fetch_add(1, Ordering::SeqCst) + 1;
+                max_clone.fetch_max(cur, Ordering::SeqCst);
+                let mut stream = stream;
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+                let mut buf = [0_u8; 4096];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                cap_clone.lock().expect("lock").push(req.clone());
+
+                let (status, body) = if req.contains("?delete") {
+                    if idx >= 6 {
+                        ("HTTP/1.1 200 OK", "<DeleteResult/>")
+                    } else {
+                        (
+                            "HTTP/1.1 200 OK",
+                            "<DeleteResult><Deleted><Key>k0</Key></Deleted></DeleteResult>",
+                        )
+                    }
+                } else if idx == 2 || idx == 4 {
+                    (
+                        "HTTP/1.1 404 Not Found",
+                        "<Error><Code>NoSuchKey</Code></Error>",
+                    )
+                } else {
+                    std::thread::sleep(Duration::from_millis(25));
+                    ("HTTP/1.1 200 OK", "ok")
+                };
+                let resp = format!(
+                    "{status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+                act_clone.fetch_sub(1, Ordering::SeqCst);
+                if idx >= 7 {
+                    break;
+                }
+            }
+        });
+
+        let mut cfg = config(&format!("http://{addr}"));
+        cfg.max_in_flight = 2;
+        let client = S3Client::new(cfg).expect("client");
+
+        // 并发背压：4 个并发 put_objects 受 max_in_flight=2 限制。
+        let items: Vec<(ObjectKey, Bytes)> = (0..4)
+            .map(|i| {
+                (
+                    ObjectKey::new(format!("b/{i}.txt")).unwrap(),
+                    Bytes::from_static(b"x"),
+                )
+            })
+            .collect();
+        let puts = client.put_objects(&items, &UploadOptions::default()).await;
+        assert_eq!(puts.len(), 4);
+        assert!(puts[0].result.is_ok());
+        assert!(matches!(
+            puts[1].result,
+            Err(S3Error::Backend { status: 404, .. })
+        ));
+        assert!(
+            max_seen.load(Ordering::SeqCst) <= 2,
+            "并发不得突破 max_in_flight=2"
+        );
+
+        // 1001 键跨 chunk 合并 + 校验 POST ?delete 与 Content-MD5。
+        let del_keys: Vec<ObjectKey> = (0..=objectx::s3::MAX_DELETE_OBJECTS)
+            .map(|i| ObjectKey::new(format!("d/{i}")).unwrap())
+            .collect();
+        let merged = client
+            .delete_objects(&del_keys)
+            .await
+            .expect("分块删除成功");
+        assert_eq!(merged.deleted, vec!["k0"]);
+
+        let reqs = captured.lock().expect("lock");
+        let delete_reqs: Vec<&String> = reqs.iter().filter(|r| r.contains("?delete")).collect();
+        assert_eq!(delete_reqs.len(), 2, "1001 键必须分 2 个 chunk 发送");
+        for dr in delete_reqs {
+            let lower = dr.to_ascii_lowercase();
+            assert!(lower.starts_with("post "), "{dr}");
+            assert!(lower.contains("content-md5:"), "{dr}");
         }
     }
 
@@ -1341,19 +1589,22 @@ mod minio {
     //! 数据面正确性由 `mod s3` 探针承担；此处覆盖 MinIO 语义的配置加载、
     //! 构造不联网与探活失败面；对应 TDD-PROBE 行登记在文件头总表。
 
+    use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::time::Duration;
 
+    use bytes::Bytes;
     use objectx::minio::{MinioClient, MinioConfig};
     use objectx::minio::{
-        ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET, ENV_BUCKET, ENV_CONNECT_TIMEOUT_MS, ENV_ENDPOINT,
-        ENV_FORCE_PATH_STYLE, ENV_MAX_IN_FLIGHT, ENV_MAX_RETRIES, ENV_REGION,
-        ENV_REQUEST_TIMEOUT_MS, ENV_SESSION_TOKEN, ENV_USER_AGENT,
+        ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET, ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP, ENV_BUCKET,
+        ENV_CONNECT_TIMEOUT_MS, ENV_ENDPOINT, ENV_FORCE_PATH_STYLE, ENV_MAX_IN_FLIGHT,
+        ENV_MAX_RETRIES, ENV_REGION, ENV_REQUEST_TIMEOUT_MS, ENV_SESSION_TOKEN, ENV_USER_AGENT,
     };
+    use objectx::s3::{DownloadOptions, ObjectKey, S3Error, UploadOptions};
 
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    const ALL_ENV: [&str; 12] = [
+    const ALL_ENV: [&str; 13] = [
         ENV_ENDPOINT,
         ENV_REGION,
         ENV_BUCKET,
@@ -1361,6 +1612,7 @@ mod minio {
         ENV_ACCESS_KEY_SECRET,
         ENV_SESSION_TOKEN,
         ENV_FORCE_PATH_STYLE,
+        ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP,
         ENV_REQUEST_TIMEOUT_MS,
         ENV_CONNECT_TIMEOUT_MS,
         ENV_MAX_RETRIES,
@@ -1446,7 +1698,170 @@ mod minio {
             .build()
             .expect("合法配置应构建成功");
         let client = MinioClient::new(config).expect("构造成功");
-        assert!(client.ping().await.is_err(), "挂起端点必须被判为不可达");
+        let err = client.ping().await.expect_err("挂起端点必须被判为不可达");
+        assert!(
+            !matches!(err, S3Error::Config(_)),
+            "不应被本地 Config 拦截：{err:?}"
+        );
         drop(listener);
+
+        // 200 / 403 可达验证。
+        for status in ["HTTP/1.1 200 OK", "HTTP/1.1 403 Forbidden"] {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            let port = listener.local_addr().expect("addr").port();
+            std::thread::spawn(move || {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    let mut buf = [0_u8; 1024];
+                    let _ = stream.read(&mut buf);
+                    let resp =
+                        format!("{status}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n");
+                    let _ = stream.write_all(resp.as_bytes());
+                }
+            });
+            let cfg = MinioConfig::builder()
+                .endpoint(format!("http://127.0.0.1:{port}"))
+                .bucket("probe-bucket")
+                .access_key_id("probe-key")
+                .access_key_secret("probe-secret")
+                .max_retries(1)
+                .build()
+                .expect("config");
+            MinioClient::new(cfg)
+                .expect("client")
+                .ping()
+                .await
+                .expect("200/403 均应判为可达");
+        }
+    }
+
+    #[test]
+    fn minio_validate_and_from_toml_enforce_contracts() {
+        let empty: MinioConfig = serde_json::from_str("{}").expect("serde");
+        assert!(matches!(empty.validate(), Err(S3Error::Config(_))));
+
+        let parsed = MinioConfig::from_toml("bucket = \"demo\"\naccess_key_id = \"ak\"\n")
+            .expect("合法 TOML 应解析");
+        assert_eq!(parsed.s3_config().bucket, "demo");
+        assert!(matches!(parsed.validate(), Err(S3Error::Config(_))));
+
+        let bad_secret = MinioConfig::from_toml(
+            "bucket = \"demo\"\naccess_key_id = \"ak\"\naccess_key_secret = \"sec\"\n",
+        )
+        .expect_err("TOML 含 secret 必须拒绝");
+        assert!(matches!(bad_secret, S3Error::Config(_)));
+    }
+
+    #[test]
+    fn minio_connect_from_env_fails_closed_on_invalid() {
+        let _guard = env_guard();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("tokio runtime");
+        assert!(matches!(
+            rt.block_on(MinioClient::connect_from_env()),
+            Err(S3Error::Config(_))
+        ));
+
+        std::env::set_var(ENV_BUCKET, "env-bucket");
+        std::env::set_var(ENV_ACCESS_KEY_ID, "env-key");
+        std::env::set_var(ENV_ACCESS_KEY_SECRET, "env-secret");
+        std::env::set_var(ENV_MAX_RETRIES, "not-a-number");
+        let err = rt
+            .block_on(MinioClient::connect_from_env())
+            .expect_err("非法数值环境变量必须 fail-closed");
+        assert!(matches!(err, S3Error::Config(_)), "{err:?}");
+
+        std::env::remove_var(ENV_MAX_RETRIES);
+        std::env::set_var(ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP, "maybe");
+        let bool_err = rt
+            .block_on(MinioClient::connect_from_env())
+            .expect_err("非法布尔环境变量必须 fail-closed");
+        assert!(matches!(bool_err, S3Error::Config(_)), "{bool_err:?}");
+
+        std::env::set_var(ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP, "true");
+        let client = rt
+            .block_on(MinioClient::connect_from_env())
+            .expect("合法环境变量应构造成功");
+        assert!(client.config().allow_unsigned_payload_over_http);
+    }
+
+    #[tokio::test]
+    async fn minio_batch_put_get_delete_roundtrip() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        std::thread::spawn(move || {
+            let responses = [
+                ("HTTP/1.1 200 OK", ""),
+                ("HTTP/1.1 200 OK", ""),
+                ("HTTP/1.1 200 OK", "m1"),
+                ("HTTP/1.1 404 Not Found", "<Error><Code>NoSuchKey</Code></Error>"),
+                (
+                    "HTTP/1.1 200 OK",
+                    "<DeleteResult><Deleted><Key>a.txt</Key></Deleted><Error><Key>b.txt</Key><Code>AccessDenied</Code><Message>denied</Message></Error></DeleteResult>",
+                ),
+            ];
+            for (status, body) in responses {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let mut buf = [0_u8; 2048];
+                let _ = stream.read(&mut buf);
+                let resp = format!(
+                    "{status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        let cfg = MinioConfig::builder()
+            .endpoint(format!("http://{addr}"))
+            .bucket("demo-bucket")
+            .access_key_id("minioadmin")
+            .access_key_secret("minioadmin")
+            .max_in_flight(1)
+            .max_retries(1)
+            .build()
+            .expect("config");
+        let client = MinioClient::new(cfg).expect("client");
+
+        let k1 = ObjectKey::new("a.txt").unwrap();
+        let k2 = ObjectKey::new("b.txt").unwrap();
+        let puts = client
+            .put_objects(
+                &[
+                    (k1.clone(), Bytes::from_static(b"1")),
+                    (k2.clone(), Bytes::from_static(b"2")),
+                ],
+                &UploadOptions::default(),
+            )
+            .await;
+        assert_eq!(puts.len(), 2);
+        assert_eq!(puts[0].key, "a.txt");
+        assert_eq!(puts[1].key, "b.txt");
+        assert!(puts.iter().all(|item| item.result.is_ok()));
+
+        let gets = client
+            .get_objects(&[k1.clone(), k2.clone()], &DownloadOptions::default())
+            .await;
+        assert_eq!(gets.len(), 2);
+        assert_eq!(gets[0].key, "a.txt");
+        assert_eq!(gets[1].key, "b.txt");
+        assert_eq!(&gets[0].result.as_ref().expect("200").1[..], b"m1");
+        assert!(matches!(
+            gets[1].result,
+            Err(S3Error::Backend { status: 404, .. })
+        ));
+
+        let del = client
+            .delete_objects(&[k1, k2])
+            .await
+            .expect("delete_objects");
+        assert_eq!(del.deleted, vec!["a.txt"]);
+        assert_eq!(del.errors.len(), 1);
+        assert_eq!(del.errors[0].key, "b.txt");
+        assert_eq!(del.errors[0].code, "AccessDenied");
     }
 }

@@ -95,7 +95,7 @@ impl Inner {
     /// 签名并发送一次请求（含并发背压与传输错误映射）。
     ///
     /// 本方法**不检查 HTTP 状态码**：任何响应都返回 `Ok`。需要让
-    /// [`retry::with_retry`] 对 HTTP 层瞬时故障生效时，请改用
+    /// [`with_retry`](crate::s3::retry::with_retry) 对 HTTP 层瞬时故障生效时，请改用
     /// [`Inner::send_checked`]；`ping` 需要自行容忍 401/403，因此继续使用本方法。
     pub(super) async fn send(
         &self,
@@ -112,7 +112,7 @@ impl Inner {
     /// 发送一次请求，并把非 2xx 状态映射为 [`S3Error`]。
     ///
     /// 状态码到错误的映射必须发生在**被重试的闭包内部**：否则
-    /// [`retry::with_retry`] 只能看到传输层错误，`max_retries` 对
+    /// [`with_retry`](crate::s3::retry::with_retry) 只能看到传输层错误，`max_retries` 对
     /// `5xx` / `429` / `SlowDown` 等 HTTP 层瞬时故障完全失效。
     /// `Ok` 返回值保证状态码为 2xx。
     ///
@@ -137,7 +137,7 @@ impl Inner {
     /// 与 [`Inner::send_checked`] 相同，但把并发许可一并交出。
     ///
     /// 供**下载**路径使用：调用方必须把许可附着到响应体流上（见
-    /// [`guarded_body_stream`]），使 `max_in_flight` 覆盖响应体传输阶段。
+    /// [`guarded_body_stream`](super::guarded_body_stream)），使 `max_in_flight` 覆盖响应体传输阶段。
     /// 若拿到许可后不绑定而让它立即析构，就等于退回「只约束请求发起」的旧行为。
     pub(super) async fn send_checked_holding_permit(
         &self,

@@ -2,7 +2,7 @@
 //!
 //! 所有请求都经过同一条链路：获取 [`Semaphore`] 许可 → 计算 `x-amz-date` /
 //! `x-amz-content-sha256` → SigV4 签名 → 发送 → 状态码与 XML 错误映射 →
-//! 按 [`RetryConfig`](crate::s3::RetryConfig) 策略重试。
+//! 按 [`RetryConfig`] 策略重试。
 //!
 //! 说明：
 //!
@@ -78,7 +78,7 @@ struct RequestSpec {
     query: Vec<(String, String)>,
     /// 除 `host` / `x-amz-date` / `x-amz-content-sha256` 之外的附加签名头。
     extra_headers: Vec<(String, String)>,
-    /// 载荷哈希或 [`UNSIGNED_PAYLOAD`]。
+    /// 载荷哈希或 [`UNSIGNED_PAYLOAD`](crate::s3::UNSIGNED_PAYLOAD)。
     payload_hash: String,
 }
 
@@ -325,7 +325,7 @@ mod tests {
     fn config(bucket: &str) -> S3Config {
         S3Config::builder()
             .bucket(bucket)
-            .access_key_id("AKIAIOSFODNN7EXAMPLE")
+            .access_key_id("TESTKEYEXAMPLE000001")
             .access_key_secret("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY")
             .request_timeout(Duration::from_millis(300))
             .connect_timeout(Some(Duration::from_millis(300)))
@@ -389,7 +389,7 @@ mod tests {
         );
         let authorization = authorization(&request);
         assert!(
-            authorization.starts_with("AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE/"),
+            authorization.starts_with("AWS4-HMAC-SHA256 Credential=TESTKEYEXAMPLE000001/"),
             "{authorization}"
         );
         assert!(

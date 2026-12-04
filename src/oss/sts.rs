@@ -106,29 +106,35 @@ impl StsConfig {
     }
 }
 
+/// STS endpoint 环境变量名。
+pub const ENV_STS_ENDPOINT: &str = "FOUNDATIONX_OBJECTX_OSS_STS_ENDPOINT";
+/// STS Role ARN 环境变量名。
+pub const ENV_STS_ROLE_ARN: &str = "FOUNDATIONX_OBJECTX_OSS_STS_ROLE_ARN";
+/// STS 会话名环境变量名。
+pub const ENV_STS_SESSION_NAME: &str = "FOUNDATIONX_OBJECTX_OSS_STS_SESSION_NAME";
+/// STS 临时凭据有效期（秒）环境变量名。
+pub const ENV_STS_DURATION_SECONDS: &str = "FOUNDATIONX_OBJECTX_OSS_STS_DURATION_SECONDS";
+
 /// 从 `FOUNDATIONX_OBJECTX_OSS_STS_*` 环境变量加载 [`StsConfig`]。
 ///
 /// `FOUNDATIONX_OBJECTX_OSS_STS_ROLE_ARN` 必填；其余项缺省时使用 [`StsConfig::default`]。
 pub fn sts_config_from_env() -> OssResult<StsConfig> {
     let mut config = StsConfig::default();
-    if let Ok(value) = std::env::var("FOUNDATIONX_OBJECTX_OSS_STS_ENDPOINT") {
+    if let Ok(value) = std::env::var(ENV_STS_ENDPOINT) {
         if !value.trim().is_empty() {
             config.endpoint = value;
         }
     }
-    config.role_arn = std::env::var("FOUNDATIONX_OBJECTX_OSS_STS_ROLE_ARN").map_err(|_| {
-        OssError::Config("环境变量 FOUNDATIONX_OBJECTX_OSS_STS_ROLE_ARN 缺失".into())
-    })?;
-    if let Ok(value) = std::env::var("FOUNDATIONX_OBJECTX_OSS_STS_SESSION_NAME") {
+    config.role_arn = std::env::var(ENV_STS_ROLE_ARN)
+        .map_err(|_| OssError::Config(format!("环境变量 {ENV_STS_ROLE_ARN} 缺失")))?;
+    if let Ok(value) = std::env::var(ENV_STS_SESSION_NAME) {
         if !value.trim().is_empty() {
             config.role_session_name = value;
         }
     }
-    if let Ok(value) = std::env::var("FOUNDATIONX_OBJECTX_OSS_STS_DURATION_SECONDS") {
+    if let Ok(value) = std::env::var(ENV_STS_DURATION_SECONDS) {
         config.duration_seconds = value.trim().parse::<u32>().map_err(|_| {
-            OssError::Config(
-                "环境变量 FOUNDATIONX_OBJECTX_OSS_STS_DURATION_SECONDS 不是整数".into(),
-            )
+            OssError::Config(format!("环境变量 {ENV_STS_DURATION_SECONDS} 不是整数"))
         })?;
     }
     config.validate()?;

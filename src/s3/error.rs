@@ -1,10 +1,10 @@
-//! `s3x` 错误类型。
+//! `objectx::s3` 错误类型。
 //!
 //! 错误消息只保留 HTTP 状态码、S3 错误码（如 `SlowDown`）与服务端返回的错误
 //! 消息（有界截断）。**secret access key / session token 永远不会进入错误消息**，
 //! 服务端也不会回显它们；对象键与请求体内容同样不进入消息，避免随日志放大。
 
-/// `s3x` 统一错误类型。
+/// `objectx::s3` 统一错误类型。
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum S3Error {
