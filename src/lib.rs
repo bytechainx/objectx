@@ -84,5 +84,9 @@ mod public_api_surface {
         let _ = crate::minio::MinioClient::put_objects;
         let _ = crate::minio::MinioClient::get_objects;
         let _ = crate::minio::MinioClient::delete_objects;
+        let _ = crate::minio::MinioClient::bucket_exists;
+        let _ = crate::s3::S3Client::bucket_exists;
+        let _ = crate::s3::ENV_TLS_CA_FILE;
+        let _ = crate::minio::ENV_TLS_CA_FILE;
     }
 }

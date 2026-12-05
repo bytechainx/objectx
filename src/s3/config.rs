@@ -56,6 +56,8 @@ pub const ENV_MAX_RETRIES: &str = "FOUNDATIONX_OBJECTX_S3_MAX_RETRIES";
 pub const ENV_MAX_IN_FLIGHT: &str = "FOUNDATIONX_OBJECTX_S3_MAX_IN_FLIGHT";
 /// 环境变量：`User-Agent`。
 pub const ENV_USER_AGENT: &str = "FOUNDATIONX_OBJECTX_S3_USER_AGENT";
+/// 环境变量：自定义 TLS CA 根证书文件路径（PEM 格式）。
+pub const ENV_TLS_CA_FILE: &str = "FOUNDATIONX_OBJECTX_S3_TLS_CA_FILE";
 
 /// 默认区域。
 pub const DEFAULT_REGION: &str = "us-east-1";
@@ -135,6 +137,8 @@ pub struct S3Config {
     pub max_in_flight: usize,
     /// `User-Agent` 头。
     pub user_agent: String,
+    /// 自定义 TLS CA 根证书文件路径（PEM 格式）。
+    pub tls_ca_file: Option<String>,
 }
 
 impl Default for S3Config {
@@ -153,6 +157,7 @@ impl Default for S3Config {
             max_retries: DEFAULT_MAX_RETRIES,
             max_in_flight: DEFAULT_MAX_IN_FLIGHT,
             user_agent: DEFAULT_USER_AGENT.to_owned(),
+            tls_ca_file: None,
         }
     }
 }
@@ -177,6 +182,7 @@ impl fmt::Debug for S3Config {
             .field("max_retries", &self.max_retries)
             .field("max_in_flight", &self.max_in_flight)
             .field("user_agent", &self.user_agent)
+            .field("tls_ca_file", &self.tls_ca_file)
             .finish()
     }
 }
@@ -281,6 +287,13 @@ impl S3Config {
         if self.user_agent.trim().is_empty() {
             return Err(S3Error::Config("user_agent 不能为空".to_owned()));
         }
+        if self
+            .tls_ca_file
+            .as_deref()
+            .is_some_and(|path| path.trim().is_empty())
+        {
+            return Err(S3Error::Config("tls_ca_file 不能为空".to_owned()));
+        }
         Ok(())
     }
 
@@ -367,6 +380,9 @@ impl S3Config {
         }
         if let Some(value) = env_trimmed(ENV_USER_AGENT) {
             self.user_agent = value;
+        }
+        if let Some(value) = env_trimmed(ENV_TLS_CA_FILE) {
+            self.tls_ca_file = Some(value);
         }
         Ok(())
     }
@@ -830,5 +846,54 @@ endpoint = "https://minio.example.com:9000"
             .expect_err("缺少 secret 必须拒绝");
         assert!(matches!(error, S3Error::Config(_)));
         assert!(!error.is_retryable());
+    }
+
+    #[test]
+    fn tls_ca_file_builder_toml_env_and_default_compat() {
+        // 结构体字面量 + `..Default::default()` 向后兼容
+        let literal = S3Config {
+            bucket: "examplebucket".to_owned(),
+            access_key_id: "id".to_owned(),
+            access_key_secret: "secret".to_owned(),
+            ..Default::default()
+        };
+        assert!(literal.tls_ca_file.is_none());
+
+        let cfg = S3Config::builder()
+            .bucket("examplebucket")
+            .access_key_id("id")
+            .access_key_secret("secret")
+            .tls_ca_file("/etc/ssl/custom-ca.pem")
+            .build()
+            .expect("非空路径配置必须通过构造校验");
+        assert_eq!(cfg.tls_ca_file.as_deref(), Some("/etc/ssl/custom-ca.pem"));
+        assert!(format!("{cfg:?}").contains("/etc/ssl/custom-ca.pem"));
+
+        let blank_err = S3Config::builder()
+            .bucket("examplebucket")
+            .access_key_id("id")
+            .access_key_secret("secret")
+            .tls_ca_file("   ")
+            .build()
+            .expect_err("空白 tls_ca_file 必须拒绝");
+        assert!(matches!(blank_err, S3Error::Config(_)));
+
+        let parsed = S3Config::from_toml(
+            "bucket = \"examplebucket\"\naccess_key_id = \"id\"\ntls_ca_file = \"/tmp/ca.pem\"\n",
+        )
+        .expect("TOML 解析 tls_ca_file");
+        assert_eq!(parsed.tls_ca_file.as_deref(), Some("/tmp/ca.pem"));
+
+        let _guard = env_guard();
+        std::env::set_var(ENV_BUCKET, "examplebucket");
+        std::env::set_var(ENV_ACCESS_KEY_ID, "id");
+        std::env::set_var(ENV_ACCESS_KEY_SECRET, "secret");
+        std::env::set_var(ENV_TLS_CA_FILE, "/tmp/env-ca.pem");
+        let env_cfg = S3Config::from_env().expect("env tls_ca_file");
+        std::env::remove_var(ENV_BUCKET);
+        std::env::remove_var(ENV_ACCESS_KEY_ID);
+        std::env::remove_var(ENV_ACCESS_KEY_SECRET);
+        std::env::remove_var(ENV_TLS_CA_FILE);
+        assert_eq!(env_cfg.tls_ca_file.as_deref(), Some("/tmp/env-ca.pem"));
     }
 }

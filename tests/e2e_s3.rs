@@ -42,12 +42,12 @@ use objectx::s3::{
     DEFAULT_USER_AGENT, EMPTY_PAYLOAD_SHA256, ENV_ACCESS_KEY_ID, ENV_ACCESS_KEY_SECRET,
     ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP, ENV_BUCKET, ENV_CONNECT_TIMEOUT_MS, ENV_ENDPOINT,
     ENV_FORCE_PATH_STYLE, ENV_MAX_IN_FLIGHT, ENV_MAX_RETRIES, ENV_PREFIX, ENV_REGION,
-    ENV_REQUEST_TIMEOUT_MS, ENV_SESSION_TOKEN, ENV_USER_AGENT, HARD_MAX_CONNECT_TIMEOUT_MS,
-    HARD_MAX_DELAY_MS, HARD_MAX_IN_FLIGHT, HARD_MAX_PRESIGN_EXPIRES_SECS,
-    HARD_MAX_REQUEST_TIMEOUT_MS, HARD_MAX_RETRIES, MAX_BUCKET_NAME_LEN, MAX_DELETE_OBJECTS,
-    MAX_ERROR_BODY_BYTES, MAX_ERROR_MESSAGE_CHARS, MAX_LIST_KEYS, MAX_OBJECT_KEY_BYTES,
-    MAX_RETRY_ATTEMPTS, MIN_BUCKET_NAME_LEN, PRESIGN_SIGNED_HEADERS, S3_SERVICE, TERMINATOR,
-    UNSIGNED_PAYLOAD,
+    ENV_REQUEST_TIMEOUT_MS, ENV_SESSION_TOKEN, ENV_TLS_CA_FILE, ENV_USER_AGENT,
+    HARD_MAX_CONNECT_TIMEOUT_MS, HARD_MAX_DELAY_MS, HARD_MAX_IN_FLIGHT,
+    HARD_MAX_PRESIGN_EXPIRES_SECS, HARD_MAX_REQUEST_TIMEOUT_MS, HARD_MAX_RETRIES,
+    MAX_BUCKET_NAME_LEN, MAX_DELETE_OBJECTS, MAX_ERROR_BODY_BYTES, MAX_ERROR_MESSAGE_CHARS,
+    MAX_LIST_KEYS, MAX_OBJECT_KEY_BYTES, MAX_RETRY_ATTEMPTS, MIN_BUCKET_NAME_LEN,
+    PRESIGN_SIGNED_HEADERS, S3_SERVICE, TERMINATOR, UNSIGNED_PAYLOAD,
 };
 
 const E2E_MANIFEST: &[(&str, &str)] = &[
@@ -114,6 +114,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "RetryConfig::with_jitter_ratio"),
     ("fn", "RetryConfig::with_max_delay_ms"),
     ("type", "S3Client"),
+    ("fn", "S3Client::bucket_exists"),
     ("fn", "S3Client::config"),
     ("fn", "S3Client::connect"),
     ("fn", "S3Client::connect_from_env"),
@@ -143,6 +144,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("field", "S3Config::region"),
     ("field", "S3Config::request_timeout_ms"),
     ("field", "S3Config::session_token"),
+    ("field", "S3Config::tls_ca_file"),
     ("field", "S3Config::user_agent"),
     ("fn", "S3Config::bucket_url"),
     ("fn", "S3Config::effective_endpoint"),
@@ -170,6 +172,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "S3ConfigBuilder::region"),
     ("fn", "S3ConfigBuilder::request_timeout"),
     ("fn", "S3ConfigBuilder::session_token"),
+    ("fn", "S3ConfigBuilder::tls_ca_file"),
     ("fn", "S3ConfigBuilder::user_agent"),
     ("type", "S3Health"),
     ("field", "S3Health::bucket"),
@@ -231,6 +234,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("const", "ENV_REGION"),
     ("const", "ENV_REQUEST_TIMEOUT_MS"),
     ("const", "ENV_SESSION_TOKEN"),
+    ("const", "ENV_TLS_CA_FILE"),
     ("const", "ENV_USER_AGENT"),
     ("const", "HARD_MAX_CONNECT_TIMEOUT_MS"),
     ("const", "HARD_MAX_DELAY_MS"),
@@ -395,6 +399,7 @@ fn phase_constants() {
         ("ENV_MAX_RETRIES", ENV_MAX_RETRIES),
         ("ENV_MAX_IN_FLIGHT", ENV_MAX_IN_FLIGHT),
         ("ENV_USER_AGENT", ENV_USER_AGENT),
+        ("ENV_TLS_CA_FILE", ENV_TLS_CA_FILE),
     ];
     for (id, value) in pairs {
         hit("const", id);
@@ -654,6 +659,7 @@ fn phase_config() {
     hit("fn", "S3ConfigBuilder::max_retries");
     hit("fn", "S3ConfigBuilder::max_in_flight");
     hit("fn", "S3ConfigBuilder::user_agent");
+    hit("fn", "S3ConfigBuilder::tls_ca_file");
     hit("fn", "S3ConfigBuilder::build");
     let built = S3Config::builder()
         .aws_endpoint()
@@ -706,6 +712,7 @@ fn phase_config() {
         max_retries,
         max_in_flight,
         user_agent,
+        tls_ca_file,
     } = built;
     hit("field", "S3Config::endpoint");
     hit("field", "S3Config::region");
@@ -720,6 +727,8 @@ fn phase_config() {
     hit("field", "S3Config::max_retries");
     hit("field", "S3Config::max_in_flight");
     hit("field", "S3Config::user_agent");
+    hit("field", "S3Config::tls_ca_file");
+    assert!(tls_ca_file.is_none());
     assert!(endpoint.is_some());
     assert_eq!(region, "eu-west-1");
     assert_eq!(bucket, "examplebucket");
@@ -1042,6 +1051,8 @@ async fn phase_client(endpoint: &str) {
 
     hit("fn", "S3Client::ping");
     client.ping().await.expect("桩 HEAD ping");
+    hit("fn", "S3Client::bucket_exists");
+    assert!(client.bucket_exists().await.expect("桩 bucket_exists"));
     hit("fn", "S3Client::health_check");
     hit("type", "S3Health");
     let health = client.health_check().await.expect("桩 health");
@@ -1181,6 +1192,7 @@ async fn e2e_public_api_offline_roundtrip() {
     // 扇出请求并发到达，桩按 accept 顺序应答：put/get 槽位统一回 `payload`
     // （PUT 忽略响应体，GET 需要它）；delete_objects 是串行最后一个请求。
     let (endpoint, handle) = serve_ok(vec![
+        "",
         "",
         "",
         "",
