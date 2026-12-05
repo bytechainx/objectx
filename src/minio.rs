@@ -48,6 +48,8 @@ pub const ENV_MAX_RETRIES: &str = "FOUNDATIONX_OBJECTX_MINIO_MAX_RETRIES";
 pub const ENV_MAX_IN_FLIGHT: &str = "FOUNDATIONX_OBJECTX_MINIO_MAX_IN_FLIGHT";
 /// `User-Agent` 环境变量名。
 pub const ENV_USER_AGENT: &str = "FOUNDATIONX_OBJECTX_MINIO_USER_AGENT";
+/// 自定义 TLS CA 根证书文件路径环境变量名（PEM 格式）。
+pub const ENV_TLS_CA_FILE: &str = "FOUNDATIONX_OBJECTX_MINIO_TLS_CA_FILE";
 
 fn env_non_empty(name: &str) -> Option<String> {
     std::env::var(name)
@@ -94,6 +96,7 @@ struct MinioTomlConfig {
     max_retries: u32,
     max_in_flight: usize,
     user_agent: String,
+    tls_ca_file: Option<String>,
 }
 
 impl Default for MinioTomlConfig {
@@ -111,6 +114,7 @@ impl Default for MinioTomlConfig {
             max_retries: base.max_retries,
             max_in_flight: base.max_in_flight,
             user_agent: concat!("objectx-minio/", env!("CARGO_PKG_VERSION")).to_owned(),
+            tls_ca_file: None,
         }
     }
 }
@@ -144,6 +148,7 @@ impl MinioConfig {
             max_retries: None,
             max_in_flight: None,
             user_agent: None,
+            tls_ca_file: None,
         }
     }
 
@@ -193,6 +198,9 @@ impl MinioConfig {
         if let Some(agent) = env_non_empty(ENV_USER_AGENT) {
             builder = builder.user_agent(agent);
         }
+        if let Some(ca_file) = env_non_empty(ENV_TLS_CA_FILE) {
+            builder = builder.tls_ca_file(ca_file);
+        }
         builder.build()
     }
 
@@ -221,6 +229,7 @@ impl MinioConfig {
             max_retries: parsed.max_retries,
             max_in_flight: parsed.max_in_flight,
             user_agent: parsed.user_agent,
+            tls_ca_file: parsed.tls_ca_file,
         };
         inner.validate_shape()?;
         Ok(Self { inner })
@@ -275,6 +284,7 @@ pub struct MinioConfigBuilder {
     max_retries: Option<u32>,
     max_in_flight: Option<usize>,
     user_agent: Option<String>,
+    tls_ca_file: Option<String>,
 }
 
 impl MinioConfigBuilder {
@@ -369,6 +379,13 @@ impl MinioConfigBuilder {
         self
     }
 
+    /// 设置自定义 TLS CA 根证书文件路径（PEM 格式）。
+    #[must_use]
+    pub fn tls_ca_file(mut self, path: impl Into<String>) -> Self {
+        self.tls_ca_file = Some(path.into());
+        self
+    }
+
     /// 构建 [`MinioConfig`]；字段校验与上界收敛委托 [`S3Config::validate`]。
     ///
     /// # 错误
@@ -410,6 +427,9 @@ impl MinioConfigBuilder {
         }
         if let Some(max_in_flight) = self.max_in_flight {
             builder = builder.max_in_flight(max_in_flight);
+        }
+        if let Some(ca_file) = self.tls_ca_file {
+            builder = builder.tls_ca_file(ca_file);
         }
         let inner = builder.build()?;
         inner.validate()?;
@@ -480,6 +500,15 @@ impl MinioClient {
     /// 健康检查。语义同 [`S3Client::health_check`]。
     pub async fn health_check(&self) -> S3Result<S3Health> {
         self.inner.health_check().await
+    }
+
+    /// 探测存储桶是否存在（`HEAD /{bucket}`）。语义同 [`S3Client::bucket_exists`]。
+    ///
+    /// - `2xx` -> `Ok(true)`；
+    /// - `404` -> `Ok(false)`；
+    /// - `401` / `403` 及其他错误状态码或传输失败 -> `Err`。
+    pub async fn bucket_exists(&self) -> S3Result<bool> {
+        self.inner.bucket_exists().await
     }
 
     /// 上传内存对象。语义同 [`S3Client::put_object`]。
@@ -614,6 +643,63 @@ mod tests {
             ));
         }
     }
+
+    #[test]
+    fn minio_tls_ca_file_builder_and_client_loading() {
+        let cfg = MinioConfig::builder()
+            .bucket("demo")
+            .access_key_id("ak")
+            .access_key_secret("sk")
+            .tls_ca_file("/tmp/minio-ca.pem")
+            .build()
+            .expect("config");
+        assert_eq!(
+            cfg.s3_config().tls_ca_file.as_deref(),
+            Some("/tmp/minio-ca.pem")
+        );
+        // 缺失 PEM 文件时建连构造 fail-closed
+        assert!(matches!(MinioClient::new(cfg), Err(S3Error::Config(_))));
+    }
+
+    #[tokio::test]
+    async fn minio_bucket_exists_handles_200_404_403() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        for (status_line, expected) in [
+            ("HTTP/1.1 200 OK", Some(true)),
+            ("HTTP/1.1 404 Not Found", Some(false)),
+            ("HTTP/1.1 403 Forbidden", None),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            let addr = listener.local_addr().expect("addr");
+            let handle = std::thread::spawn(move || {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    let mut buf = [0_u8; 2048];
+                    let _ = stream.read(&mut buf);
+                    let resp =
+                        format!("{status_line}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    let _ = stream.write_all(resp.as_bytes());
+                    let _ = stream.flush();
+                }
+            });
+            let cfg = MinioConfig::builder()
+                .endpoint(format!("http://{addr}"))
+                .bucket("demo")
+                .access_key_id("ak")
+                .access_key_secret("sk")
+                .max_retries(1)
+                .build()
+                .expect("config");
+            let client = MinioClient::new(cfg).expect("client");
+            let result = client.bucket_exists().await;
+            let _ = handle.join();
+            match expected {
+                Some(flag) => assert_eq!(result.expect("status"), flag),
+                None => assert!(matches!(result, Err(S3Error::Backend { status: 403, .. }))),
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -639,6 +725,7 @@ mod public_api_surface {
             ENV_MAX_RETRIES,
             ENV_MAX_IN_FLIGHT,
             ENV_USER_AGENT,
+            ENV_TLS_CA_FILE,
         );
 
         let cfg = MinioConfig::builder()
@@ -659,6 +746,7 @@ mod public_api_surface {
         let _from_env_fn = MinioConfig::from_env;
         let _from_toml_fn = MinioConfig::from_toml;
         let _ping_fn = MinioClient::ping;
+        let _bucket_exists_fn = MinioClient::bucket_exists;
         let _health_fn = MinioClient::health_check;
         let _put_fn = MinioClient::put_object;
         let _put_stream_fn = MinioClient::put_object_stream;

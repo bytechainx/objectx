@@ -20,7 +20,8 @@ use objectx::minio::{
     MinioClient, MinioConfig, DEFAULT_ENDPOINT, DEFAULT_REGION, ENV_ACCESS_KEY_ID,
     ENV_ACCESS_KEY_SECRET, ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP, ENV_BUCKET,
     ENV_CONNECT_TIMEOUT_MS, ENV_ENDPOINT, ENV_FORCE_PATH_STYLE, ENV_MAX_IN_FLIGHT, ENV_MAX_RETRIES,
-    ENV_PREFIX, ENV_REGION, ENV_REQUEST_TIMEOUT_MS, ENV_SESSION_TOKEN, ENV_USER_AGENT,
+    ENV_PREFIX, ENV_REGION, ENV_REQUEST_TIMEOUT_MS, ENV_SESSION_TOKEN, ENV_TLS_CA_FILE,
+    ENV_USER_AGENT,
 };
 use objectx::s3::{
     byte_stream_from_bytes, DownloadOptions, ObjectKey, S3Error, UploadOptions, MAX_DELETE_OBJECTS,
@@ -32,6 +33,7 @@ use tokio::sync::{Mutex, MutexGuard};
 #[allow(dead_code, reason = "由外部核对器读取清单文本")]
 const E2E_MANIFEST: &[(&str, &str)] = &[
     ("type", "MinioClient"),
+    ("fn", "MinioClient::bucket_exists"),
     ("fn", "MinioClient::config"),
     ("fn", "MinioClient::connect"),
     ("fn", "MinioClient::connect_from_env"),
@@ -70,6 +72,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "MinioConfigBuilder::region"),
     ("fn", "MinioConfigBuilder::request_timeout"),
     ("fn", "MinioConfigBuilder::session_token"),
+    ("fn", "MinioConfigBuilder::tls_ca_file"),
     ("fn", "MinioConfigBuilder::user_agent"),
     ("const", "DEFAULT_ENDPOINT"),
     ("const", "DEFAULT_REGION"),
@@ -86,6 +89,7 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("const", "ENV_REGION"),
     ("const", "ENV_REQUEST_TIMEOUT_MS"),
     ("const", "ENV_SESSION_TOKEN"),
+    ("const", "ENV_TLS_CA_FILE"),
     ("const", "ENV_USER_AGENT"),
 ];
 
@@ -244,6 +248,7 @@ async fn e2e_minio_client_full_offline_roundtrip() {
         ("HTTP/1.1 200 OK", ""),
         ("HTTP/1.1 200 OK", ""),
         ("HTTP/1.1 200 OK", ""),
+        ("HTTP/1.1 200 OK", ""),
         ("HTTP/1.1 200 OK", "abc"),
         ("HTTP/1.1 200 OK", "abc"),
         ("HTTP/1.1 200 OK", ""),
@@ -284,6 +289,8 @@ async fn e2e_minio_client_full_offline_roundtrip() {
     assert_eq!(client.s3_client().config().bucket, "e2e-minio");
 
     client.ping().await.expect("ping");
+    assert!(ENV_TLS_CA_FILE.starts_with(ENV_PREFIX));
+    assert!(client.bucket_exists().await.expect("bucket_exists"));
     let health = client.health_check().await.expect("health_check");
     assert!(health.healthy);
 

@@ -195,7 +195,7 @@ fn guarded_body_stream(permit: OwnedSemaphorePermit, response: reqwest::Response
     })
 }
 
-/// 构造 `reqwest::Client`（超时、`User-Agent` 与连接池）。
+/// 构造 `reqwest::Client`（超时、`User-Agent`、自定义 CA 与连接池）。
 fn build_http_client(config: &S3Config) -> S3Result<reqwest::Client> {
     let mut builder = reqwest::Client::builder()
         .user_agent(config.user_agent.clone())
@@ -203,9 +203,31 @@ fn build_http_client(config: &S3Config) -> S3Result<reqwest::Client> {
     if config.connect_timeout_ms > 0 {
         builder = builder.connect_timeout(Duration::from_millis(config.connect_timeout_ms));
     }
+    if let Some(ca_file) = config.tls_ca_file.as_deref() {
+        let cert = load_ca_certificate(ca_file)?;
+        builder = builder.add_root_certificate(cert);
+    }
     builder
         .build()
         .map_err(|error| S3Error::Config(format!("HTTP 客户端构建失败: {error}")))
+}
+
+/// 从 PEM 文件加载并校验自定义 CA 根证书（不可读或非有效 PEM 一律 fail-closed）。
+fn load_ca_certificate(path: &str) -> S3Result<reqwest::Certificate> {
+    if path.trim().is_empty() {
+        return Err(S3Error::Config("tls_ca_file 不能为空".to_owned()));
+    }
+    let pem = std::fs::read(path)
+        .map_err(|error| S3Error::Config(format!("无法读取 tls_ca_file ({path}): {error}")))?;
+    let certs = reqwest::Certificate::from_pem_bundle(&pem)
+        .map_err(|error| S3Error::Config(format!("tls_ca_file PEM 解析失败: {error}")))?;
+    if certs.is_empty() {
+        return Err(S3Error::Config(
+            "tls_ca_file 未包含有效 PEM 证书".to_owned(),
+        ));
+    }
+    reqwest::Certificate::from_pem(&pem)
+        .map_err(|error| S3Error::Config(format!("tls_ca_file PEM 加载失败: {error}")))
 }
 
 /// `401` / `403`：端点可达，但当前凭据无权执行该操作。
@@ -616,5 +638,143 @@ mod tests {
             matches!(result, Err(S3Error::Config(_))),
             "反向范围必须拒绝"
         );
+    }
+
+    const TEST_CA_PEM: &str = "\
+-----BEGIN CERTIFICATE-----
+MIIBkDCCATWgAwIBAgIUdv4lR3CFRGVdfpcTuEObdZXcf98wCgYIKoZIzj0EAwIw
+HTEbMBkGA1UEAwwSYnl0ZWNoYWlueC10ZXN0LWNhMB4XDTI2MTIwNTEyNDY0MloX
+DTM2MTIwMjEyNDY0MlowHTEbMBkGA1UEAwwSYnl0ZWNoYWlueC10ZXN0LWNhMFkw
+EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE6rxw/s/rmyxDl+9yyBHLA7F5nBsIrY0V
+EG39Hte2aCQKAsr2aUX5uqh7Y43c8mwbLEJbjny4VJmClVUDYJdVxaNTMFEwHQYD
+VR0OBBYEFO014n4L+Z9NaKC7zxSkA4ElxYYfMB8GA1UdIwQYMBaAFO014n4L+Z9N
+aKC7zxSkA4ElxYYfMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSQAwRgIh
+AOAFD8UQmm9vV9CuHsDjcA6fohetoolbRigIelUDc92LAiEA+9GKYw+dkQevIYsU
+R/XOYZsjQk8fEvtmT3yP3xsb8mY=
+-----END CERTIFICATE-----
+";
+
+    fn write_temp_pem(tag: &str, content: &[u8]) -> std::path::PathBuf {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let id = SEQ.fetch_add(1, Ordering::Relaxed);
+        let path =
+            std::env::temp_dir().join(format!("objectx-{tag}-{}-{id}.pem", std::process::id()));
+        std::fs::write(&path, content).expect("write temp pem");
+        path
+    }
+
+    fn spawn_head_status_server(
+        status_line: &'static str,
+    ) -> (String, std::thread::JoinHandle<()>) {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind mock server");
+        let addr = listener.local_addr().expect("local_addr");
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0_u8; 2048];
+                let _ = stream.read(&mut buf);
+                let resp =
+                    format!("{status_line}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+        (format!("http://{addr}"), handle)
+    }
+
+    #[test]
+    fn tls_ca_file_loading_valid_missing_and_invalid_pem() {
+        let valid_path = write_temp_pem("valid", TEST_CA_PEM.as_bytes());
+        let valid_cfg = S3Config::builder()
+            .bucket("examplebucket")
+            .access_key_id("id")
+            .access_key_secret("secret")
+            .tls_ca_file(valid_path.to_str().expect("path"))
+            .build()
+            .expect("config");
+        assert!(S3Client::new(valid_cfg).is_ok());
+
+        let missing =
+            std::env::temp_dir().join(format!("objectx-missing-{}.pem", std::process::id()));
+        let missing_cfg = S3Config::builder()
+            .bucket("examplebucket")
+            .access_key_id("id")
+            .access_key_secret("secret")
+            .tls_ca_file(missing.to_str().expect("path"))
+            .build()
+            .expect("config");
+        assert!(matches!(
+            S3Client::new(missing_cfg),
+            Err(S3Error::Config(_))
+        ));
+
+        let non_pem = write_temp_pem("non-pem", b"not a pem cert");
+        let non_pem_cfg = S3Config::builder()
+            .bucket("examplebucket")
+            .access_key_id("id")
+            .access_key_secret("secret")
+            .tls_ca_file(non_pem.to_str().expect("path"))
+            .build()
+            .expect("config");
+        assert!(matches!(
+            S3Client::new(non_pem_cfg),
+            Err(S3Error::Config(_))
+        ));
+
+        let bad_der = write_temp_pem(
+            "bad-der",
+            b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n",
+        );
+        let bad_der_cfg = S3Config::builder()
+            .bucket("examplebucket")
+            .access_key_id("id")
+            .access_key_secret("secret")
+            .tls_ca_file(bad_der.to_str().expect("path"))
+            .build()
+            .expect("config");
+        assert!(matches!(
+            S3Client::new(bad_der_cfg),
+            Err(S3Error::Config(_))
+        ));
+
+        let _ = std::fs::remove_file(&valid_path);
+        let _ = std::fs::remove_file(&non_pem);
+        let _ = std::fs::remove_file(&bad_der);
+    }
+
+    #[tokio::test]
+    async fn bucket_exists_maps_200_404_and_403() {
+        for (status_line, expected) in [
+            ("HTTP/1.1 200 OK", Some(true)),
+            ("HTTP/1.1 404 Not Found", Some(false)),
+            ("HTTP/1.1 403 Forbidden", None),
+            ("HTTP/1.1 401 Unauthorized", None),
+        ] {
+            let (endpoint, handle) = spawn_head_status_server(status_line);
+            let cfg = S3Config {
+                endpoint: Some(endpoint),
+                force_path_style: true,
+                ..config("examplebucket")
+            };
+            let client = S3Client::new(cfg).expect("client");
+            let result = client.bucket_exists().await;
+            let _ = handle.join();
+            match expected {
+                Some(flag) => assert_eq!(result.expect("status ok/404"), flag, "{status_line}"),
+                None => assert!(
+                    matches!(
+                        result,
+                        Err(S3Error::Backend {
+                            status: 401 | 403,
+                            ..
+                        })
+                    ),
+                    "{status_line} -> {result:?}"
+                ),
+            }
+        }
     }
 }

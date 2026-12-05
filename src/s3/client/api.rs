@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use bytes::Bytes;
-use reqwest::Method;
+use reqwest::{Method, StatusCode};
 use tokio::sync::Semaphore;
 use tracing::debug;
 
@@ -100,6 +100,25 @@ impl S3Client {
             bucket: self.inner.config.bucket.clone(),
             latency_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         })
+    }
+
+    /// 探测存储桶是否存在（`HEAD /{bucket}`）。
+    ///
+    /// - `2xx` -> `Ok(true)`；
+    /// - `404` -> `Ok(false)`；
+    /// - `401` / `403` 及其他错误状态码或传输失败 -> `Err`。
+    pub async fn bucket_exists(&self) -> S3Result<bool> {
+        let spec = RequestSpec::new(Method::HEAD, &self.inner.config, None);
+        let response = self.inner.send(&spec, None).await?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(true);
+        }
+        if status == StatusCode::NOT_FOUND {
+            return Ok(false);
+        }
+        let body = read_body_prefix(response).await;
+        Err(map_http_error(status, &body))
     }
 
     /// 上传一段内存数据。

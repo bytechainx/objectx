@@ -132,6 +132,13 @@ impl S3ConfigBuilder {
         self
     }
 
+    /// 设置自定义 TLS CA 根证书文件路径（PEM 格式）。
+    #[must_use]
+    pub fn tls_ca_file(mut self, path: impl Into<String>) -> Self {
+        self.inner.tls_ca_file = Some(path.into());
+        self
+    }
+
     /// 校验并产出配置。
     pub fn build(self) -> S3Result<S3Config> {
         self.inner.validate()?;
