@@ -820,7 +820,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
             "HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
                 .to_owned(),
         ];
-        let (endpoint, handle) = serve_scripted(responses);
+        let (endpoint, handle) = serve_scripted("demo-bucket", responses);
         let orphan_client = OssClient::new(
             OssConfig::builder()
                 .endpoint(&endpoint)
@@ -850,10 +850,13 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         hit("fn", "MultipartOrphanAudit::upload_id");
     }
 
-    let (endpoint, handle) = serve_scripted(vec![
-        "HTTP/1.1 200 OK\r\netag: \"etag-e2e\"\r\nx-oss-version-id: v1\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_owned(),
-        "HTTP/1.1 409 Conflict\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_owned(),
-    ]);
+    let (endpoint, handle) = serve_scripted(
+        &config.bucket,
+        vec![
+            "HTTP/1.1 200 OK\r\netag: \"etag-e2e\"\r\nx-oss-version-id: v1\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_owned(),
+            "HTTP/1.1 409 Conflict\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_owned(),
+        ],
+    );
     let mut upload_config = config.clone();
     upload_config.endpoint = endpoint;
     let upload_client = OssClient::new(upload_config.clone()).expect("构造 OSS 客户端");
@@ -1217,9 +1220,9 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
 /// `*.localhost` 依赖上游 DNS 的 wildcard 应答，CI 容器不保证具备（2026-11-16 GitLab
 /// CI 实测 `demo-bucket.localhost` 解析失败）；解析失败时尝试向 `/etc/hosts` 追加
 /// 回环映射（容器内通常以 root 运行）后重试，仍失败则 panic，错误信息直接指向环境前提。
-fn resolve_client_host() -> Vec<SocketAddr> {
-    const CLIENT_HOST: &str = "demo-bucket.localhost";
-    if let Ok(addrs) = (CLIENT_HOST, 0).to_socket_addrs() {
+fn resolve_client_host(bucket: &str) -> Vec<SocketAddr> {
+    let client_host = format!("{bucket}.localhost");
+    if let Ok(addrs) = (client_host.as_str(), 0).to_socket_addrs() {
         let mut resolved: Vec<SocketAddr> = addrs.collect();
         resolved.sort_unstable();
         resolved.dedup();
@@ -1227,10 +1230,12 @@ fn resolve_client_host() -> Vec<SocketAddr> {
             return resolved;
         }
     }
-    register_loopback(CLIENT_HOST);
-    let mut resolved: Vec<SocketAddr> = (CLIENT_HOST, 0)
+    register_loopback(&client_host);
+    let mut resolved: Vec<SocketAddr> = (client_host.as_str(), 0)
         .to_socket_addrs()
-        .expect("demo-bucket.localhost 必须可解析（DNS wildcard 与 /etc/hosts 登记均失败）")
+        .unwrap_or_else(|e| {
+            panic!("{client_host} 必须可解析（DNS wildcard 与 /etc/hosts 登记均失败）: {e}")
+        })
         .collect();
     resolved.sort_unstable();
     resolved.dedup();
@@ -1386,8 +1391,11 @@ type ScriptedRequests = io::Result<Vec<(String, bool)>>;
 
 /// 按脚本顺序应答，返回请求行和覆盖保护标志。
 /// 桩须绑定 `{bucket}.localhost` 的全部解析地址，地址集可能与 `localhost` 不同。
-fn serve_scripted(responses: Vec<String>) -> (String, std::thread::JoinHandle<ScriptedRequests>) {
-    let resolved = resolve_client_host();
+fn serve_scripted(
+    bucket: &str,
+    responses: Vec<String>,
+) -> (String, std::thread::JoinHandle<ScriptedRequests>) {
+    let resolved = resolve_client_host(bucket);
     let (listeners, port) = bind_same_port(&resolved);
     for listener in &listeners {
         listener.set_nonblocking(true).expect("应启用非阻塞监听");
