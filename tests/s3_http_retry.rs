@@ -2,7 +2,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
 //! HTTP 层瞬时故障的重试行为。
 //!
@@ -45,7 +46,7 @@ fn serve_script(
     let listener = TcpListener::bind("127.0.0.1:0").expect("绑定本地端口必须成功");
     let addr = listener.local_addr().expect("读取本地地址");
     let hits: Hits = Arc::new(AtomicUsize::new(0));
-    let hits_server = hits.clone();
+    let hits_server = Arc::clone(&hits);
     let handle = std::thread::spawn(move || {
         for (status_line, body) in responses {
             let Ok((mut stream, _)) = listener.accept() else {

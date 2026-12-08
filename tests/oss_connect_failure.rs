@@ -2,7 +2,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
 //! 失败路径：不可达 endpoint 下 `ping` / 数据面操作必须返回 `Err`，且健康检查
 //! 必须以结构化结果表达「不可用」，绝不静默成功。
@@ -46,7 +47,7 @@ async fn health_check_reports_not_ready_without_error() {
     let health = client.health_check().await.expect("探活结论应是结构化结果");
     assert!(!health.ready);
     assert!(!health.bucket_accessible);
-    assert!(!health.detail.is_empty());
+    assert_ne!(health.detail, "");
 }
 
 #[tokio::test]
@@ -78,7 +79,7 @@ async fn pool_failure_paths_are_structured() {
     assert!(pool.ping().await.is_err());
     let health = pool.health_check().await.expect("探活结论应是结构化结果");
     assert!(!health.ready);
-    assert!(!health.detail.is_empty());
+    assert_ne!(health.detail, "");
     let timed = pool
         .health(Duration::from_millis(200))
         .await

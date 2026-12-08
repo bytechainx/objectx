@@ -71,6 +71,10 @@ impl RetryConfig {
     }
 
     /// 校验配置；越界返回 [`OssError::Config`]。
+    ///
+    /// # Errors
+    ///
+    /// 当 `max_attempts`、`max_delay_ms` 或 `jitter_ratio` 越界时返回 [`OssError::Config`]。
     pub fn validate(&self) -> OssResult<()> {
         if self.max_attempts == 0 || self.max_attempts > MAX_RETRY_ATTEMPTS {
             return Err(OssError::Config(format!(
@@ -106,8 +110,15 @@ impl RetryConfig {
         }
         // 抖动因子 ∈ [1 - r, 1 + r]；下界保证退避不被抖动抹成零。
         let factor = 1.0 - self.jitter_ratio + 2.0 * self.jitter_ratio * random_unit();
-        let millis = (base as f64 * factor).max(1.0);
-        Duration::from_millis(millis as u64)
+        #[expect(
+            clippy::as_conversions,
+            clippy::cast_precision_loss,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "退避毫秒抖动值限定在正区间 [1.0, max_delay_ms*2]，允许 u64 与 f64 间的舍入"
+        )]
+        let millis = ((base as f64) * factor).max(1.0) as u64;
+        Duration::from_millis(millis)
     }
 }
 
@@ -142,6 +153,10 @@ pub fn is_oss_retryable(error: &OssError) -> bool {
 /// - 可重试错误 → 按配置退避后重试，直到 `max_attempts` 用尽；
 /// - 永久错误 → 立即返回，不消耗重试预算；
 /// - `config` 非法 → 直接返回 [`OssError::Config`]。
+///
+/// # Errors
+///
+/// 当配置非法、操作返回不可重试错误或重试耗尽时返回 [`OssError`]。
 pub async fn with_retry<F, Fut, T>(config: &RetryConfig, op: &str, mut operation: F) -> OssResult<T>
 where
     F: FnMut() -> Fut,
@@ -160,7 +175,7 @@ where
                 tracing::debug!(
                     op = op,
                     attempt = attempt,
-                    delay_ms = delay.as_millis() as u64,
+                    delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
                     error = %error,
                     "oss 操作失败，按退避策略重试",
                 );
@@ -174,6 +189,10 @@ where
 }
 
 /// [`with_retry`] 的便捷入口（无外部 instrumentation 依赖）。
+///
+/// # Errors
+///
+/// 当配置非法、操作返回不可重试错误或重试耗尽时返回 [`OssError`]。
 pub async fn with_retry_default<F, Fut, T>(
     config: &RetryConfig,
     op: &str,
@@ -190,6 +209,10 @@ where
 ///
 /// deadline 到期会丢弃当前尝试 future 并返回 [`OssError::Timeout`]，
 /// 从而避免每次尝试各自耗尽请求超时后继续放大。
+///
+/// # Errors
+///
+/// 当 `deadline` 为零、总耗时超过 `deadline` 或重试最终失败时返回 [`OssError`]。
 pub async fn with_retry_deadline<F, Fut, T>(
     config: &RetryConfig,
     op: &str,
@@ -226,8 +249,9 @@ fn random_unit() -> f64 {
     if state == 0 {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_nanos() as u64)
-            .unwrap_or(FALLBACK_SEED);
+            .map_or(FALLBACK_SEED, |elapsed| {
+                u64::try_from(elapsed.as_nanos() & u128::from(u64::MAX)).unwrap_or(FALLBACK_SEED)
+            });
         state = nanos ^ COUNTER.fetch_add(GOLDEN_GAMMA, Ordering::Relaxed);
         if state == 0 {
             state = FALLBACK_SEED;
@@ -237,7 +261,14 @@ fn random_unit() -> f64 {
     state ^= state >> 7;
     state ^= state << 17;
     STATE.store(state, Ordering::Relaxed);
-    (state >> 11) as f64 / (1u64 << 53) as f64
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "将 53 位无符号整数均匀映射到 [0, 1) 的 f64 尾数区间"
+    )]
+    {
+        (state >> 11) as f64 / (1u64 << 53) as f64
+    }
 }
 
 #[cfg(test)]
@@ -307,7 +338,7 @@ mod tests {
         let config = RetryConfig::exponential(3, 1_000, 1_000, 0.25);
         let mut seen = std::collections::HashSet::new();
         for _ in 0..64 {
-            let millis = config.delay_for(1).as_millis() as u64;
+            let millis = u64::try_from(config.delay_for(1).as_millis()).unwrap_or(u64::MAX);
             assert!((750..=1_250).contains(&millis), "抖动越界: {millis}");
             seen.insert(millis);
         }

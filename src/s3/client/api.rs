@@ -27,6 +27,10 @@ use super::{
 
 impl S3Client {
     /// 同步构造客户端：仅做配置校验并构造 `reqwest::Client`，**不发起网络请求**。
+    ///
+    /// # Errors
+    ///
+    /// 当配置校验失败或底层 HTTP 客户端构建失败时返回 [`S3Error`]。
     pub fn new(config: S3Config) -> S3Result<Self> {
         config.validate()?;
         let http = build_http_client(&config)?;
@@ -49,11 +53,19 @@ impl S3Client {
     /// [`S3Client::ping`]——这是刻意的取舍：`HEAD /{bucket}` 需要
     /// `s3:ListBucket` 权限，把探测塞进 `connect` 会让只具备对象级权限的凭据
     /// 无法建连。
+    ///
+    /// # Errors
+    ///
+    /// 当配置校验失败或底层 HTTP 客户端构建失败时返回 [`S3Error`]。
     pub async fn connect(config: S3Config) -> S3Result<Self> {
-        Self::new(config)
+        std::future::ready(Self::new(config)).await
     }
 
     /// 从环境变量加载配置并构造客户端（同样不发起网络请求）。
+    ///
+    /// # Errors
+    ///
+    /// 当环境变量缺失、非法或客户端构建失败时返回 [`S3Error`]。
     pub async fn connect_from_env() -> S3Result<Self> {
         Self::connect(S3Config::from_env()?).await
     }
@@ -70,6 +82,10 @@ impl S3Client {
     /// - `401` / `403` -> `Ok(())`（端点可达，但当前凭据没有 `s3:ListBucket`
     ///   权限；在只授予对象级权限的部署中这是正常状态）；
     /// - 其它状态码（如 `404` 桶不存在）或传输失败 -> `Err`。
+    ///
+    /// # Errors
+    ///
+    /// 当端点不可达、超时或返回非 2xx/401/403 状态码时返回 [`S3Error`]。
     pub async fn ping(&self) -> S3Result<()> {
         let spec = RequestSpec::new(Method::HEAD, &self.inner.config, None);
         let response = self.inner.send(&spec, None).await?;
@@ -91,6 +107,10 @@ impl S3Client {
     /// 健康检查：返回结构化结果（失败体现在 `healthy = false`，不返回 `Err`）。
     ///
     /// `Result` 仅用于与同级适配器保持 API 形态一致；正常路径恒为 `Ok`。
+    ///
+    /// # Errors
+    ///
+    /// 当前实现把探活结果收敛为 `Ok(S3Health)`，保留 `Result` 签名用于兼容扩展。
     pub async fn health_check(&self) -> S3Result<S3Health> {
         let started = Instant::now();
         let healthy = self.ping().await.is_ok();
@@ -107,6 +127,10 @@ impl S3Client {
     /// - `2xx` -> `Ok(true)`；
     /// - `404` -> `Ok(false)`；
     /// - `401` / `403` 及其他错误状态码或传输失败 -> `Err`。
+    ///
+    /// # Errors
+    ///
+    /// 当鉴权失败、返回非 2xx/404 状态码或底层传输失败时返回 [`S3Error`]。
     pub async fn bucket_exists(&self) -> S3Result<bool> {
         let spec = RequestSpec::new(Method::HEAD, &self.inner.config, None);
         let response = self.inner.send(&spec, None).await?;
@@ -128,6 +152,10 @@ impl S3Client {
     ///   并计算精确 SHA-256 载荷签名；`us-east-1` 发送空请求体（AWS S3 规范要求，否则报 `InvalidLocationConstraint`）。
     /// - 桶已存在时原样返回服务端 `409` [`S3Error::Backend`]（不吞错误）；幂等建桶请使用 [`Self::ensure_bucket`]。
     /// - 不自动重试非幂等 `4xx`，仅对 [`S3Error::is_retryable`] 瞬时故障按 `RetryConfig` 重试。
+    ///
+    /// # Errors
+    ///
+    /// 鉴权失败、存储桶冲突（`409`）、服务端返回非 2xx 或网络/超时异常时返回 [`S3Error`]。
     pub async fn create_bucket(&self) -> S3Result<()> {
         let (spec, body) = create_bucket_spec(&self.inner.config);
         retry::with_retry(&self.inner.retry, "create_bucket", || {
@@ -147,6 +175,10 @@ impl S3Client {
     ///   - 追加 [`Self::bucket_exists`]（`HEAD /{bucket}`）确认归属可见性：返回 `2xx` 视同已存在返回 `Ok(false)`；
     ///   - 若 `HEAD /{bucket}` 返回 `401` / `403`（全局命名空间被他人占用）或 `404`，则 fail-closed 返回原始 `409` [`S3Error::Backend`]；
     /// - `401` / `403` 及其他错误状态码或传输失败 -> `Err`。
+    ///
+    /// # Errors
+    ///
+    /// 鉴权失败、存储桶归属不可确认或被他人占用（`409`）、服务端返回非 2xx 或网络/超时异常时返回 [`S3Error`]。
     pub async fn ensure_bucket(&self) -> S3Result<bool> {
         match self.create_bucket().await {
             Ok(()) => Ok(true),
@@ -177,6 +209,10 @@ impl S3Client {
     ///
     /// 返回的对象元数据取自响应头（`ETag`）；`size` 为请求体字节数，
     /// `user_metadata` 同步回填本次归一化后的 `options.metadata`。
+    ///
+    /// # Errors
+    ///
+    /// 当附加请求头非法、超时或网络/服务端异常时返回 [`S3Error`]。
     pub async fn put_object(
         &self,
         key: &ObjectKey,
@@ -208,7 +244,7 @@ impl S3Client {
     /// 载荷哈希固定为 [`UNSIGNED_PAYLOAD`]，即**签名不覆盖请求体**。HTTPS 下传输层
     /// 仍保证完整性，但明文 HTTP 下两个环节会同时失守（请求体可被篡改而签名依然
     /// 有效），因此本方法在 endpoint 为 `http` 时默认返回 [`S3Error::Config`]；
-    /// 确认可接受该降级（例如本地 MinIO 调试）时，用
+    /// 确认可接受该降级（例如本地 `MinIO` 调试）时，用
     /// [`S3Config::allow_unsigned_payload_over_http`](crate::s3::S3Config::allow_unsigned_payload_over_http)
     /// 或环境变量 `FOUNDATIONX_OBJECTX_S3_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP` 显式放行。
     ///
@@ -229,6 +265,10 @@ impl S3Client {
     /// # 警告
     ///
     /// 不要假设 `S3Client` 的所有数据面方法都会自动重试。本方法是单次发送。
+    ///
+    /// # Errors
+    ///
+    /// 当明文 HTTP 未显式放行 `UNSIGNED-PAYLOAD`、请求头非法、超时或服务端拒绝时返回 [`S3Error`]。
     pub async fn put_object_stream(
         &self,
         key: &ObjectKey,
@@ -271,6 +311,10 @@ impl S3Client {
     ///
     /// 返回的流会**持有**一个 `max_in_flight` 并发许可，直到流被消费完或丢弃；
     /// 因此调用方应及时消费或丢弃该流，否则会占着并发额度不放。
+    ///
+    /// # Errors
+    ///
+    /// 当下载范围非法、对象不存在、超时或网络/服务端异常时返回 [`S3Error`]。
     pub async fn get_object(
         &self,
         key: &ObjectKey,
@@ -296,6 +340,10 @@ impl S3Client {
     }
 
     /// 下载对象并读完全部字节。
+    ///
+    /// # Errors
+    ///
+    /// 当对象不存在、超时、流读取中断或网络/服务端异常时返回 [`S3Error`]。
     pub async fn get_object_bytes(&self, key: &ObjectKey) -> S3Result<Bytes> {
         let spec = RequestSpec::new(Method::GET, &self.inner.config, Some(key.as_str()));
         let response = retry::with_retry(&self.inner.retry, "get_object_bytes", || {
@@ -328,6 +376,10 @@ impl S3Client {
     }
 
     /// 删除单个对象（幂等，可安全重试）。
+    ///
+    /// # Errors
+    ///
+    /// 当超时或网络/服务端异常时返回 [`S3Error`]。
     pub async fn delete_object(&self, key: &ObjectKey) -> S3Result<()> {
         let spec = RequestSpec::new(Method::DELETE, &self.inner.config, Some(key.as_str()));
         retry::with_retry(&self.inner.retry, "delete_object", || {
@@ -339,6 +391,10 @@ impl S3Client {
     }
 
     /// 读取对象元数据（`HEAD`，不下载内容）。
+    ///
+    /// # Errors
+    ///
+    /// 当对象不存在、超时或网络/服务端异常时返回 [`S3Error`]。
     pub async fn head_object(&self, key: &ObjectKey) -> S3Result<ObjectMeta> {
         let spec = RequestSpec::new(Method::HEAD, &self.inner.config, Some(key.as_str()));
         let response = retry::with_retry(&self.inner.retry, "head_object", || {
@@ -354,6 +410,10 @@ impl S3Client {
     ///
     /// 请求固定携带 `encoding-type=url`，因此响应中的对象键与公共前缀会被百分号
     /// 解码后返回。`max_keys` 会被收敛到 `1..=`[`MAX_LIST_KEYS`]。
+    ///
+    /// # Errors
+    ///
+    /// 当超时、XML 解析失败或网络/服务端异常时返回 [`S3Error`]。
     pub async fn list_objects_v2(
         &self,
         prefix: Option<&str>,
@@ -391,6 +451,6 @@ impl S3Client {
             .await
             .map_err(|error| map_transport_error(&error))?;
         let text = String::from_utf8_lossy(&body);
-        xml::parse_list_objects_v2(&text).map_err(|error| with_body_prefix(error, &text))
+        xml::parse_list_objects_v2(&text).map_err(|error| with_body_prefix(&error, &text))
     }
 }

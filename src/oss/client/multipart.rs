@@ -5,7 +5,11 @@
 //! - `session.rs`：`initiate_multipart*` / `upload_part*`；
 //! - `commit.rs`：`complete_multipart*` / `abort_multipart*`。
 
-use super::*;
+use super::{
+    mark_known_orphan_risk, mark_unknown_initiate_orphan_risk, merge_abort_result,
+    push_orphan_audit_inner, remaining_deadline, split_parts, validate_multipart_plan, Bytes,
+    Duration, Instant, MultipartAuditGuard, MultipartOrphanAudit, OssClient, OssError, OssResult,
+};
 
 mod commit;
 mod session;
@@ -23,6 +27,10 @@ impl OssClient {
     /// 整个状态机共享一个 operation deadline。调用方 drop future 时同步写入有界
     /// orphan 审计注册表，可通过 [`Self::multipart_orphan_audits`] 取得 key/UploadId
     /// 后显式补偿。注册表不替代服务端 lifecycle。
+    ///
+    /// # Errors
+    ///
+    /// 当数据为空、分片计划不合法、超时或分片初始化/上传/完成/中止失败时返回 [`OssError`]。
     pub async fn put_object_multipart(
         &self,
         key: &str,
@@ -196,7 +204,7 @@ impl OssClient {
             // 总 deadline 已耗尽：无法再 abort → 显式登记孤儿审计（不单靠 Drop，
             // 避免 await 边界抖动）
             self.register_orphan_audit(key, upload_id, audit_guard);
-            return mark_known_orphan_risk(primary, upload_id);
+            return mark_known_orphan_risk(&primary, upload_id);
         };
         let abort = self
             .abort_multipart_with_deadline(key, upload_id, remaining)

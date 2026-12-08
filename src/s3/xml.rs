@@ -57,6 +57,10 @@ pub struct DeleteObjectsResult {
 ///
 /// 响应中携带 `<EncodingType>url</EncodingType>` 时，对象键与公共前缀会被
 /// 百分号解码（本 crate 的请求固定带 `encoding-type=url`）。
+///
+/// # Errors
+///
+/// 当 XML 语法非法、文本解码失败、缺少 `ListBucketResult` 根元素或字段解析失败时返回 [`S3Error::Serialization`]。
 pub fn parse_list_objects_v2(xml: &str) -> S3Result<ListObjectsResult> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
@@ -148,7 +152,7 @@ fn apply_list_element(
             }
         }
         ["ListBucketResult", "Contents", "Key"] => {
-            current.get_or_insert_with(ObjectMeta::default).key = value.to_owned();
+            value.clone_into(&mut current.get_or_insert_with(ObjectMeta::default).key);
         }
         ["ListBucketResult", "Contents", "Size"] => {
             let meta = current.get_or_insert_with(ObjectMeta::default);
@@ -210,6 +214,10 @@ pub fn build_delete_objects_body(keys: &[ObjectKey]) -> String {
 }
 
 /// 解析 `DeleteObjects` 响应。
+///
+/// # Errors
+///
+/// 当 XML 语法非法、未闭合或缺少 `DeleteResult` 根元素时返回 [`S3Error::Serialization`]。
 pub fn parse_delete_objects(xml: &str) -> S3Result<DeleteObjectsResult> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
@@ -254,13 +262,16 @@ pub fn parse_delete_objects(xml: &str) -> S3Result<DeleteObjectsResult> {
                 match current.as_slice() {
                     ["DeleteResult", "Deleted", "Key"] => result.deleted.push(value.to_owned()),
                     ["DeleteResult", "Error", "Key"] => {
-                        pending.get_or_insert_with(DeleteError::default).key = value.to_owned();
+                        value.clone_into(&mut pending.get_or_insert_with(DeleteError::default).key);
                     }
                     ["DeleteResult", "Error", "Code"] => {
-                        pending.get_or_insert_with(DeleteError::default).code = value.to_owned();
+                        value
+                            .clone_into(&mut pending.get_or_insert_with(DeleteError::default).code);
                     }
                     ["DeleteResult", "Error", "Message"] => {
-                        pending.get_or_insert_with(DeleteError::default).message = value.to_owned();
+                        value.clone_into(
+                            &mut pending.get_or_insert_with(DeleteError::default).message,
+                        );
                     }
                     ["DeleteResult", "Error"] => {
                         if let Some(entry) = pending.take() {
@@ -336,10 +347,9 @@ pub fn parse_error_code_message(xml: &str) -> Option<(String, String)> {
                 path.pop();
                 text.clear();
             }
-            Ok(Event::Eof) => break,
+            // 遇到 EOF、截断或非法 XML 时尽力返回已提取到的内容。
+            Ok(Event::Eof) | Err(_) => break,
             Ok(_) => {}
-            // 截断或非法 XML：尽力而为地返回已提取到的内容。
-            Err(_) => break,
         }
     }
     code.map(|code| (code, message.unwrap_or_default()))
@@ -383,7 +393,7 @@ fn serialization(context: &str, error: &impl std::fmt::Display) -> S3Error {
 mod tests {
     use super::*;
 
-    /// 固定响应：含 IsTruncated / NextContinuationToken / CommonPrefixes /
+    /// 固定响应：含 `IsTruncated` / `NextContinuationToken` / `CommonPrefixes` /
     /// 百分号编码键（`photos/2024 trip.jpg` -> `photos%2F2024%20trip.jpg`）。
     const LIST_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
@@ -447,12 +457,12 @@ mod tests {
 
     #[test]
     fn parses_list_objects_v2_without_encoding_type() {
-        let xml = r#"<ListBucketResult><IsTruncated>false</IsTruncated>
-            <Contents><Key>a%2Fb</Key><Size>1</Size></Contents></ListBucketResult>"#;
+        let xml = "<ListBucketResult><IsTruncated>false</IsTruncated>
+            <Contents><Key>a%2Fb</Key><Size>1</Size></Contents></ListBucketResult>";
         let parsed = parse_list_objects_v2(xml).expect("解析成功");
         assert!(!parsed.is_truncated);
         assert!(parsed.next_continuation_token.is_none());
-        assert!(parsed.common_prefixes.is_empty());
+        assert_eq!(parsed.common_prefixes, Vec::<String>::new());
         // 未声明 encoding-type 时不做解码。
         assert_eq!(parsed.keys[0].key, "a%2Fb");
     }
@@ -549,7 +559,7 @@ mod tests {
         let no_message = parse_error_code_message("<Error><Code>NoSuchKey</Code></Error>")
             .expect("缺少 Message 也要给出 Code");
         assert_eq!(no_message.0, "NoSuchKey");
-        assert!(no_message.1.is_empty());
+        assert_eq!(no_message.1, "");
 
         assert!(parse_error_code_message("not xml at all").is_none());
         assert!(parse_error_code_message("<Error><Code>unclosed").is_none());

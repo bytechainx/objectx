@@ -2,7 +2,12 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
+)]
+#![expect(
+    clippy::missing_assert_message,
+    reason = "E2E 分阶段测试辅助函数中的断言由阶段上下文提供语义"
 )]
 //! E2E（s3x）：在**本地 HTTP 桩**上端到端执行全部公开接口。
 //!
@@ -301,7 +306,7 @@ mod cover {
         LOG.get_or_init(|| Mutex::new(BTreeSet::new()))
     }
 
-    pub fn hit(kind: &'static str, id: &'static str) {
+    pub(super) fn hit(kind: &'static str, id: &'static str) {
         assert!(
             E2E_MANIFEST
                 .iter()
@@ -311,7 +316,7 @@ mod cover {
         log().lock().expect("覆盖登记表锁中毒").insert((kind, id));
     }
 
-    pub fn executed() -> BTreeSet<(&'static str, &'static str)> {
+    pub(super) fn executed() -> BTreeSet<(&'static str, &'static str)> {
         log().lock().expect("覆盖登记表锁中毒").clone()
     }
 }
@@ -332,6 +337,7 @@ fn assert_manifest_wellformed() {
     assert!(!seen.is_empty(), "清单不得为空");
 }
 
+#[expect(clippy::print_stderr, reason = "E2E 覆盖汇总输出到标准错误")]
 fn assert_coverage_complete() {
     let declared: BTreeSet<(&str, &str)> = E2E_MANIFEST.iter().copied().collect();
     let executed = cover::executed();
@@ -466,7 +472,7 @@ fn phase_constants() {
     hit("const", "DEFAULT_MAX_DELAY_MS");
     assert_eq!(DEFAULT_MAX_DELAY_MS, 5_000);
     hit("const", "DEFAULT_JITTER_RATIO");
-    assert_eq!(DEFAULT_JITTER_RATIO, 0.2);
+    assert_eq!(DEFAULT_JITTER_RATIO.to_bits(), 0.2_f64.to_bits());
     hit("const", "HARD_MAX_DELAY_MS");
     assert_eq!(HARD_MAX_DELAY_MS, 60_000);
 }
@@ -633,7 +639,7 @@ fn phase_value_types() {
     assert_eq!(max_attempts, 2);
     assert_eq!(base_delay_ms, 10);
     assert_eq!(max_delay_ms, 20);
-    assert_eq!(jitter_ratio, 0.0);
+    assert_eq!(jitter_ratio.to_bits(), 0.0_f64.to_bits());
 
     hit("type", "PresignOptions");
     hit("fn", "PresignOptions::get");
@@ -712,7 +718,7 @@ fn phase_config() {
     hit("fn", "S3Config::object_url");
     hit("fn", "S3Config::service");
     let key = ObjectKey::new("k").expect("合法键");
-    assert!(!built.effective_endpoint().is_empty());
+    assert_ne!(built.effective_endpoint(), "");
     assert!(!built.endpoint_is_plain_http());
     assert!(built.bucket_url().contains("examplebucket"));
     assert!(built.object_url(&key).contains("/k"));
@@ -825,7 +831,7 @@ fn phase_sign_presign_xml(config: &S3Config, key: &ObjectKey) {
     assert_eq!(percent_encode("a b", true), "a%20b");
     hit("fn", "sha256_hex");
     hit("fn", "hmac_sha256");
-    assert!(!hmac_sha256(b"k", b"m").is_empty());
+    assert_eq!(hmac_sha256(b"k", b"m").len(), 32);
     hit("fn", "signing_key");
     assert_eq!(
         signing_key(
@@ -840,7 +846,7 @@ fn phase_sign_presign_xml(config: &S3Config, key: &ObjectKey) {
     hit("fn", "date_stamp");
     assert_eq!(date_stamp("20150830T123600Z"), "20150830");
     hit("fn", "canonical_query_string");
-    assert!(!canonical_query_string(&[("b", "2"), ("a", "1")]).is_empty());
+    assert_ne!(canonical_query_string(&[("b", "2"), ("a", "1")]), "");
     hit("fn", "canonical_headers");
     let (block, signed) = canonical_headers(&[("Host", "s3.amazonaws.com")]);
     assert!(block.contains("host:"));
@@ -918,9 +924,9 @@ fn phase_sign_presign_xml(config: &S3Config, key: &ObjectKey) {
     hit("field", "Signature::signature");
     hit("field", "Signature::credential_scope");
     assert!(authorization.contains("AWS4-HMAC-SHA256"));
-    assert!(!canonical_request.is_empty());
+    assert_ne!(canonical_request, "");
     assert_eq!(sig_headers, "host");
-    assert!(!string_to_sign.is_empty());
+    assert_ne!(string_to_sign, "");
     assert_eq!(signature.len(), 64);
     assert!(credential_scope.contains("s3"));
 
@@ -1172,19 +1178,22 @@ async fn phase_client(endpoint: &str) {
     hit("field", "DeleteObjectsResult::deleted");
     hit("field", "DeleteObjectsResult::errors");
     assert_eq!(deleted.deleted.len(), 2);
-    assert!(deleted.errors.is_empty());
+    assert!(
+        deleted.errors.is_empty(),
+        "批量删除错误列表必须为空: {:?}",
+        deleted.errors
+    );
     let empty = client
         .delete_objects(&[])
         .await
         .expect("空批量删除不发请求");
     assert!(empty.deleted.is_empty() && empty.errors.is_empty());
 
-    let inverted = match client
+    let Err(inverted) = client
         .get_object(&key, &DownloadOptions::with_range(8, 1))
         .await
-    {
-        Err(error) => error,
-        Ok(_) => panic!("倒序 range 必须本地失败"),
+    else {
+        panic!("倒序 range 必须本地失败");
     };
     assert!(matches!(inverted, S3Error::Config(_)));
     let zero = client

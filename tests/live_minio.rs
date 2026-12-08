@@ -2,9 +2,10 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
-//! live 真连 MinIO（`objectx::minio`）：需注入 `FOUNDATIONX_OBJECTX_MINIO_*` 环境变量。
+//! live 真连 `MinIO`（`objectx::minio`）：需注入 `FOUNDATIONX_OBJECTX_MINIO_*` 环境变量。
 //!
 //! 全部用例 `#[ignore]`，默认不跑（CI 行为不变）。显式运行：
 //!

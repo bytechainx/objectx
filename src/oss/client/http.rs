@@ -41,6 +41,10 @@ pub(crate) fn header_value(value: &str) -> OssResult<HeaderValue> {
 /// CanonicalizedOSSHeaders；未启用且无 STS token 时返回空串。
 ///
 /// 注意：`x-oss-*` 头必须参与 V1 签名，否则服务端重算签名会 403。
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "内部 OSS 请求头构造辅助，分别映射 x-oss-server-side-encryption 与 x-oss-forbid-overwrite 两个协议头开关"
+)]
 pub(crate) fn apply_oss_headers(
     headers: &mut HeaderMap,
     sse: bool,
@@ -73,6 +77,10 @@ pub(crate) fn apply_oss_headers(
 /// 组装并签名一次 OSS 请求头：`Date` + `x-oss-*` + `Authorization`。
 ///
 /// 所有请求路径都走这里，保证「签名内容」与「实际发送的头」不可能脱节。
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "内部 V1 签名辅助，直接透传配置中的 sse 布尔开关"
+)]
 pub(crate) fn signed_headers(
     access_key_id: &str,
     access_key_secret: &str,
@@ -99,7 +107,14 @@ pub(crate) fn signed_headers(
 /// 以及可选的 `Content-MD5`（`DeleteMultipleObjects` 等接口强制要求）。
 ///
 /// `content_md5` 非空时写入 `Content-MD5` 头并参与 V1 签名（签名串第二字段）。
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "内部 V1 签名请求头组装原语，对应协议所需的全部签名字段"
+)]
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "内部 V1 签名辅助，直接透传 sse 与 forbid_overwrite 两个协议头开关"
+)]
 pub(crate) fn signed_headers_with(
     access_key_id: &str,
     access_key_secret: &str,

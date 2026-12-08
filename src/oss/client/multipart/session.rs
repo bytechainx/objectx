@@ -5,13 +5,22 @@
 //! `pub(super)`；两个 `*_once` 只在本模块内被同组的 `*_with_deadline` 调用，保持私有。
 //! 符号经 `use super::super::*` 取自 `client` 模块。
 
-use super::super::*;
+use super::super::{
+    canonicalized_resource_with_subresources, map_network, normalize_key, object_url,
+    parse_upload_id, read_limited_body, signed_headers, status_error, validate_etag,
+    validate_part_number, validate_upload_id, with_retry_deadline, Bytes, Duration, Method,
+    OssClient, OssError, OssResult, RetryConfig, ETAG, MAX_MULTIPART_PART_BYTES,
+};
 
 impl OssClient {
     // ── 会话：初始化与上传分片 ─────────────────────────────────────────────
     // ── Multipart ──────────────────────────────────────────────────────────
 
     /// 初始化分片上传，返回 `upload_id`（含重试）。
+    ///
+    /// # Errors
+    ///
+    /// 当 key 非法、超时、网络错误、服务端拒绝或响应 XML 缺少 `UploadId` 时返回 [`OssError`]。
     pub async fn initiate_multipart(&self, key: &str) -> OssResult<String> {
         self.initiate_multipart_with_deadline(key, self.inner.config.operation_deadline)
             .await
@@ -79,6 +88,10 @@ impl OssClient {
     }
 
     /// 上传单个分片，返回 ETag（含重试）。
+    ///
+    /// # Errors
+    ///
+    /// 当参数非法、分片超限、超时、网络错误或响应缺少合法 `ETag` 时返回 [`OssError`]。
     pub async fn upload_part(
         &self,
         key: &str,

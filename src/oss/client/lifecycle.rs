@@ -1,21 +1,38 @@
 //! [`OssClient`] 的生命周期、探活与并发许可。
 
-use super::*;
+use super::{
+    canonicalized_resource, default_retry_config, elapsed_millis, map_network, map_status, presign,
+    signed_headers, timeout, virtual_host_base, Arc, AtomicBool, AtomicU64, Client, Inner, Instant,
+    Method, MultipartOrphanAudit, Mutex, Ordering, OssClient, OssConfig, OssError, OssHealth,
+    OssResult, OwnedSemaphorePermit, PresignOptions, RetryConfig, Semaphore, VecDeque,
+};
 
 impl OssClient {
     /// 同步构造：只做配置校验与连接池预热，不发起网络请求。
     ///
     /// 使用默认重试配置（3 次尝试、指数退避、±25% 抖动）。
+    ///
+    /// # Errors
+    ///
+    /// 当配置校验失败或底层 HTTP 客户端构建失败时返回 [`OssError`]。
     pub fn new(config: OssConfig) -> OssResult<Self> {
         Self::new_with_retry(config, default_retry_config())
     }
 
     /// 按配置建立连接（异步入口，语义同 [`OssClient::new`]）。
+    ///
+    /// # Errors
+    ///
+    /// 当配置校验失败或底层 HTTP 客户端构建失败时返回 [`OssError`]。
     pub async fn connect(config: OssConfig) -> OssResult<Self> {
-        Self::new(config)
+        std::future::ready(Self::new(config)).await
     }
 
     /// 同步构造并使用自定义重试配置。
+    ///
+    /// # Errors
+    ///
+    /// 当配置或重试参数非法、endpoint 无法构建虚拟主机地址或 HTTP 客户端构建失败时返回 [`OssError`]。
     pub fn new_with_retry(config: OssConfig, retry: RetryConfig) -> OssResult<Self> {
         config.validate()?;
         retry.validate()?;
@@ -44,11 +61,19 @@ impl OssClient {
     }
 
     /// 异步构造并使用自定义重试配置。
+    ///
+    /// # Errors
+    ///
+    /// 当配置或重试参数非法或 HTTP 客户端构建失败时返回 [`OssError`]。
     pub async fn connect_with_retry(config: OssConfig, retry: RetryConfig) -> OssResult<Self> {
-        Self::new_with_retry(config, retry)
+        std::future::ready(Self::new_with_retry(config, retry)).await
     }
 
     /// 从 `FOUNDATIONX_OBJECTX_OSS_*` 环境变量构造。
+    ///
+    /// # Errors
+    ///
+    /// 当必需环境变量缺失、取值非法或 HTTP 客户端构建失败时返回 [`OssError`]。
     pub fn from_env() -> OssResult<Self> {
         Self::new(OssConfig::from_env()?)
     }
@@ -99,6 +124,10 @@ impl OssClient {
     }
 
     /// 健康检查：HEAD bucket 成功返回 `Ok(())`，否则返回映射后的错误。
+    ///
+    /// # Errors
+    ///
+    /// 当客户端已关闭、网络异常或服务端返回非 2xx 状态码时返回 [`OssError`]。
     pub async fn ping(&self) -> OssResult<()> {
         self.ensure_open()?;
         let config = &self.inner.config;
@@ -138,6 +167,10 @@ impl OssClient {
     /// 远端不可达/无权限会返回 `Ok(OssHealth { ready: false, .. })`
     /// （探活结论本身是“可报告结果”）；只有本地生命周期拒绝
     /// （如客户端已关闭）才返回 `Err`。
+    ///
+    /// # Errors
+    ///
+    /// 当客户端已关闭或本地配置非法时返回 [`OssError`]。
     pub async fn health_check(&self) -> OssResult<OssHealth> {
         let started = Instant::now();
         match self.ping().await {
@@ -166,6 +199,10 @@ impl OssClient {
     ///
     /// 客户端配置了 `security_token`（STS 临时凭据）时，token 会以
     /// `security-token` query 参数带出；未配置时行为与 [`crate::oss::presign_url`] 一致。
+    ///
+    /// # Errors
+    ///
+    /// 当 endpoint 非 HTTPS、bucket/token 参数非法时返回 [`OssError::Config`]。
     pub fn presign_url(&self, key: &str, options: &PresignOptions) -> OssResult<String> {
         presign::presign_url_with_token(
             &self.inner.config.endpoint,
@@ -189,7 +226,7 @@ impl OssClient {
         self.ensure_open()?;
         match timeout(
             self.inner.config.acquire_timeout,
-            self.inner.permits.clone().acquire_owned(),
+            Arc::clone(&self.inner.permits).acquire_owned(),
         )
         .await
         {

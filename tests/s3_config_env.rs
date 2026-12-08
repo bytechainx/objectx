@@ -2,7 +2,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
 //! 配置校验、环境变量解析、secret 脱敏与 `effective_endpoint`。
 
@@ -444,7 +445,7 @@ fn object_and_bucket_urls_follow_addressing_style() {
 
     let path_style = S3Config {
         force_path_style: true,
-        ..virtual_hosted.clone()
+        ..virtual_hosted
     };
     assert_eq!(
         path_style.object_url(&key),

@@ -13,7 +13,7 @@
 //! | --- | --- | --- | --- |
 //! | Aliyun OSS | [`oss`] | [`oss::OssClient`] / [`oss::OssPool`] | `FOUNDATIONX_OBJECTX_OSS_` |
 //! | AWS S3 / S3 兼容 | [`s3`] | [`s3::S3Client`] | `FOUNDATIONX_OBJECTX_S3_` |
-//! | MinIO | [`minio`] | [`minio::MinioClient`] | `FOUNDATIONX_OBJECTX_MINIO_` |
+//! | `MinIO` | [`minio`] | [`minio::MinioClient`] | `FOUNDATIONX_OBJECTX_MINIO_` |
 //!
 //! ## 最小可运行示例（MinIO）
 //!
@@ -45,7 +45,8 @@
         clippy::unwrap_used,
         clippy::expect_used,
         clippy::panic,
-        clippy::unreachable
+        clippy::unreachable,
+        reason = "单元测试允许使用 unwrap/expect/panic/unreachable 快速失败"
     )
 )]
 #![deny(missing_docs)]

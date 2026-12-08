@@ -73,7 +73,7 @@ impl RetryConfig {
 
     /// 校验配置是否可用。
     ///
-    /// # 错误
+    /// # Errors
     ///
     /// `max_attempts` 必须落在 `1..=`[`MAX_RETRY_ATTEMPTS`]，`base_delay_ms`
     /// 不得超过 `max_delay_ms`，且两者都不得超过 [`HARD_MAX_DELAY_MS`]。
@@ -142,10 +142,14 @@ fn jittered_delay(config: &RetryConfig, attempt: u32, rand_unit: f64) -> Duratio
 
 /// 由纳秒时间戳与参数派生的伪随机数（xorshift64*），避免引入 `rand` 依赖。
 fn random_unit(seed: u64) -> f64 {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos() as u64;
+    let nanos = u64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+            & u128::from(u64::MAX),
+    )
+    .unwrap_or(0);
     let mut state = nanos ^ seed.rotate_left(17) ^ 0x9e37_79b9_7f4a_7c15;
     if state == 0 {
         state = 0x2545_f491_4f6c_dd1d;
@@ -155,12 +159,19 @@ fn random_unit(seed: u64) -> f64 {
     state ^= state >> 27;
     let value = state.wrapping_mul(0x2545_f491_4f6c_dd1d);
     // 取高 53 位映射到 [0, 1)。
-    (value >> 11) as f64 / (1_u64 << 53) as f64
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "将 53 位无符号整数均匀映射到 [0, 1) 的 f64 尾数区间"
+    )]
+    {
+        (value >> 11) as f64 / (1_u64 << 53) as f64
+    }
 }
 
 /// 以指数退避 + 抖动执行 `f`，直到成功、判定为不可重试或尝试次数耗尽。
 ///
-/// # 错误
+/// # Errors
 ///
 /// 返回最后一次失败的错误；配置非法时立即返回 [`S3Error::Config`]。
 pub async fn with_retry<F, Fut, T>(config: &RetryConfig, op: &str, mut f: F) -> S3Result<T>
@@ -195,7 +206,7 @@ where
 
 /// 在总 deadline 内执行完整的重试过程。
 ///
-/// # 错误
+/// # Errors
 ///
 /// deadline 到期返回 [`S3Error::Timeout`]（不再继续重试）；`deadline` 为零时返回
 /// [`S3Error::Config`]。
@@ -256,7 +267,9 @@ mod tests {
     fn backoff_sequence_is_monotonic_and_capped() {
         let config = no_jitter(10, 100);
         let delays: Vec<u64> = (1..=10)
-            .map(|attempt| backoff_delay(&config, attempt).as_millis() as u64)
+            .map(|attempt| {
+                u64::try_from(backoff_delay(&config, attempt).as_millis()).unwrap_or(u64::MAX)
+            })
             .collect();
         assert_eq!(delays[0], 100, "首次退避等于 base_delay_ms");
         assert_eq!(delays[1], 200);

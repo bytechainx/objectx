@@ -1,7 +1,7 @@
-//! S3 客户端：SigV4 头签名、并发背压、重试与数据面操作。
+//! S3 客户端：`SigV4` 头签名、并发背压、重试与数据面操作。
 //!
 //! 所有请求都经过同一条链路：获取 [`Semaphore`] 许可 → 计算 `x-amz-date` /
-//! `x-amz-content-sha256` → SigV4 签名 → 发送 → 状态码与 XML 错误映射 →
+//! `x-amz-content-sha256` → `SigV4` 签名 → 发送 → 状态码与 XML 错误映射 →
 //! 按 [`RetryConfig`] 策略重试。
 //!
 //! 说明：
@@ -390,7 +390,7 @@ fn truncate_chars(value: &str, max_chars: usize) -> String {
 }
 
 /// 序列化错误附带（已截断的）响应前缀：便于定位，又不会放大日志。
-fn with_body_prefix(error: S3Error, body: &str) -> S3Error {
+fn with_body_prefix(error: &S3Error, body: &str) -> S3Error {
     S3Error::Serialization(format!(
         "{}；响应前缀: {}",
         error,

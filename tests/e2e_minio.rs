@@ -2,11 +2,12 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
-//! E2E（objectx::minio）：在**本地 HTTP 桩**上端到端执行 `minio` 后端全部公开接口。
+//! E2E（`objectx::minio`）：在**本地 HTTP 桩**上端到端执行 `minio` 后端全部公开接口。
 //!
-//! **这不是真实 MinIO 实例资格证据。** 真连实例请使用 `tests/live_minio.rs`（`#[ignore]`）。
+//! **这不是真实 `MinIO` 实例资格证据。** 真连实例请使用 `tests/live_minio.rs`（`#[ignore]`）。
 
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -29,8 +30,8 @@ use objectx::s3::{
 
 use tokio::sync::{Mutex, MutexGuard};
 
-/// 由公开 API 核对器读取的 MinIO 声明。
-#[allow(dead_code, reason = "由外部核对器读取清单文本")]
+/// 由公开 API 核对器读取的 `MinIO` 声明。
+#[expect(dead_code, reason = "由外部核对器读取清单文本")]
 const E2E_MANIFEST: &[(&str, &str)] = &[
     ("type", "MinioClient"),
     ("fn", "MinioClient::bucket_exists"),
@@ -154,7 +155,7 @@ async fn minio_env_guard_restores_on_unwind() {
         panic.downcast_ref::<&str>().copied(),
         Some("验证环境变量守卫的展开路径")
     );
-    assert!(snapshot().await == previous);
+    assert_eq!(snapshot().await, previous);
 }
 
 fn serve_responses(
@@ -238,7 +239,7 @@ async fn e2e_minio_config_env_toml_and_validate() {
     assert_eq!(inner.bucket, "e2e-minio");
     assert_eq!(inner.region, "us-west-2");
     assert!(!inner.force_path_style);
-    assert!(inner.session_token.as_deref() == Some("e2e-builder-token"));
+    assert_eq!(inner.session_token.as_deref(), Some("e2e-builder-token"));
 }
 
 #[tokio::test]
@@ -288,7 +289,7 @@ async fn e2e_minio_client_full_offline_roundtrip() {
     assert_eq!(config.endpoint.as_deref(), Some(endpoint.as_str()));
     assert_eq!(config.region, "us-west-2");
     assert!(config.force_path_style);
-    assert!(config.session_token.as_deref() == Some("e2e-env-token"));
+    assert_eq!(config.session_token.as_deref(), Some("e2e-env-token"));
     assert_eq!(client.config().bucket, "e2e-minio");
     assert_eq!(client.s3_client().config().bucket, "e2e-minio");
 
@@ -369,7 +370,11 @@ async fn e2e_minio_client_full_offline_roundtrip() {
         .await
         .expect("delete_objects");
     assert_eq!(deleted.deleted, vec!["a.txt", "b.txt"]);
-    assert!(deleted.errors.is_empty());
+    assert!(
+        deleted.errors.is_empty(),
+        "批量删除错误列表必须为空: {:?}",
+        deleted.errors
+    );
 
     let _ = handle.join();
 }

@@ -2,7 +2,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
 //! 纯函数行为：XML 解析/构造、重试策略与字节流构造（全部离线）。
 
@@ -119,7 +120,7 @@ fn builds_and_parses_delete_objects_documents() {
     assert_eq!(parsed.errors[0].message, "Access Denied");
 
     // `<Error>` 内字段顺序不固定：Code/Message 先于 Key 出现也必须合并完整。
-    let reordered = r#"<DeleteResult><Error><Code>InternalError</Code><Message>boom</Message><Key>d.txt</Key></Error></DeleteResult>"#;
+    let reordered = "<DeleteResult><Error><Code>InternalError</Code><Message>boom</Message><Key>d.txt</Key></Error></DeleteResult>";
     let parsed = parse_delete_objects(reordered).expect("解析成功");
     assert_eq!(parsed.errors.len(), 1);
     assert_eq!(parsed.errors[0].key, "d.txt");
@@ -139,7 +140,7 @@ fn parses_error_code_and_message_leniently() {
     let without_message =
         parse_error_code_message("<Error><Code>NoSuchKey</Code></Error>").expect("应给出 Code");
     assert_eq!(without_message.0, "NoSuchKey");
-    assert!(without_message.1.is_empty());
+    assert_eq!(without_message.1, "");
 
     assert!(parse_error_code_message("not xml").is_none());
     assert!(parse_error_code_message("<Error><Code>truncated").is_none());
@@ -249,7 +250,9 @@ fn backoff_sequence_is_bounded_and_monotonic() {
     assert!(config.validate().is_ok());
 
     let delays: Vec<u64> = (1..=10)
-        .map(|attempt| backoff_delay(&config, attempt).as_millis() as u64)
+        .map(|attempt| {
+            u64::try_from(backoff_delay(&config, attempt).as_millis()).unwrap_or(u64::MAX)
+        })
         .collect();
     assert_eq!(&delays[..4], &[100, 200, 400, 800]);
     assert_eq!(*delays.last().expect("非空"), 1_000);

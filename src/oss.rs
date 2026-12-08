@@ -1,4 +1,4 @@
-//! # objectx::oss — 阿里云 OSS 适配器
+//! # `objectx::oss` — 阿里云 OSS 适配器
 //!
 //! `objectx::oss` 是面向生产使用的阿里云对象存储（OSS）客户端：`reqwest` + OSS Signature V1，
 //! 覆盖对象读写、流式传输、分片上传、预签名 URL、凭据轮换与连接池统计。
@@ -69,7 +69,8 @@
         clippy::unwrap_used,
         clippy::expect_used,
         clippy::panic,
-        clippy::unreachable
+        clippy::unreachable,
+        reason = "单元测试允许使用 unwrap/expect/panic/unreachable 快速失败"
     )
 )]
 
@@ -190,11 +191,11 @@ mod public_api_surface {
             ENV_STS_SESSION_NAME,
             ENV_STS_DURATION_SECONDS,
         );
-        let _batch_item: Option<BatchItem<PutObjectOutput>> = None;
-        let _del_err: Option<DeleteError> = None;
-        let _del_res: Option<DeleteObjectsResult> = None;
-        let _lifecycle: Option<(LifecycleRule, LifecycleStatus)> = None;
-        let _sts: Option<(StsConfig, StsCredentialProvider)> = None;
+        let _: Option<BatchItem<PutObjectOutput>> = None;
+        let _: Option<DeleteError> = None;
+        let _: Option<DeleteObjectsResult> = None;
+        let _: Option<(LifecycleRule, LifecycleStatus)> = None;
+        let _: Option<(StsConfig, StsCredentialProvider)> = None;
         let _ = sts_config_from_env;
         let _ = OssClient::put_objects;
         let _ = OssClient::get_objects;

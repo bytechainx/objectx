@@ -2,9 +2,10 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
-//! live 真连云（objectx::oss）：对真实阿里云 OSS（生产桶）做公开接口的端到端验证。
+//! live 真连云（`objectx::oss`）：对真实阿里云 OSS（生产桶）做公开接口的端到端验证。
 //!
 //! 全部用例 `#[ignore]`，默认不跑（CI 行为不变）。显式运行：
 //!
@@ -47,17 +48,17 @@
 //!
 //! | 用例 | 覆盖 |
 //! | --- | --- |
-//! | live_oss_pure_surface_config_and_credentials | 全部 `ENV_*` / `HARD_MAX_*` / multipart 常量、`OssConfig`（from_env/from_toml/from_toml_file/builder/validate/Default/Debug 脱敏）、`OssConfigBuilder` 全部 setter、`OssCredentials`/`StaticCredentialProvider`/`CredentialProvider`、`ObjectKey`/`ObjectMeta`/`UploadOptions`/`DownloadOptions`/`ByteStream`/`byte_stream_from_bytes`、`sign_v1`/`authorization_header`/`canonicalized_resource(_with_subresources)`/`split_parts`、`presign_url` 自由函数/`PresignOptions`、`RetryConfig` 全方法/`with_retry*`/`is_oss_retryable`/`MAX_RETRY_ATTEMPTS`、`OssError` 全变体/`is_retryable`/`From<io::Error>`、`OssPoolStats::default` |
-//! | live_oss_client_construct_ping_health | `OssClient::{new, connect, new_with_retry, connect_with_retry, from_env, config, retry_config, is_closed, multipart_orphan_audits, orphan_audit_overflow_count, ping, health_check}` |
-//! | live_oss_pool_construct_ping_health_stats | `OssPool::{new, connect, new_with_retry, connect_with_retry, connect_with_provider, from_env, config, retry_config, provider_name, stats, ping, health_check, health}`（`connect_with_provider` 走自定义凭据提供者的真实探活） |
-//! | live_oss_object_crud_roundtrip | `OssClient::{put_object, head_object, get_object, list_objects, delete_object}`（含 404 映射 Backend、删除幂等） |
-//! | live_oss_batch_objects_roundtrip | `OssClient::{put_objects, get_objects, delete_objects}`（扇出逐项往返 + DeleteMultipleObjects 逐键结果合并） |
-//! | live_oss_concurrent_puts | 并发许可下的多任务 `put_object`/`get_object` 往返 |
-//! | live_oss_presigned_url_roundtrip | `OssClient::presign_url`（GET 免签直读 / 缺失对象 4xx / PUT 免签直写回读） |
-//! | live_oss_multipart_high_level | `OssClient::put_object_multipart`（3 分片完整编排 + 孤儿审计恒空） |
-//! | live_oss_multipart_low_level_complete_and_abort | `OssClient::{initiate_multipart, upload_part, complete_multipart, abort_multipart}`（abort 后 complete 必失败、abort 幂等） |
-//! | live_oss_pool_data_plane_and_stats | `OssPool::{put_object, get_object, head, delete_object, put_stream(单/多分片), get_stream(全量/Range/If-None-Match 304/缺失), stats}` |
-//! | live_oss_close_fail_closed | `OssClient::{close, is_closed}` 与 `OssPool::{close, stats}` 关闭后数据面 fail-closed 与 cancelled 计数 |
+//! | `live_oss_pure_surface_config_and_credentials` | 全部 `ENV_*` / `HARD_MAX_*` / multipart 常量、`OssConfig`（`from_env`/`from_toml`/`from_toml_file`/builder/validate/Default/Debug 脱敏）、`OssConfigBuilder` 全部 setter、`OssCredentials`/`StaticCredentialProvider`/`CredentialProvider`、`ObjectKey`/`ObjectMeta`/`UploadOptions`/`DownloadOptions`/`ByteStream`/`byte_stream_from_bytes`、`sign_v1`/`authorization_header`/`canonicalized_resource(_with_subresources)`/`split_parts`、`presign_url` 自由函数/`PresignOptions`、`RetryConfig` 全方法/`with_retry*`/`is_oss_retryable`/`MAX_RETRY_ATTEMPTS`、`OssError` 全变体/`is_retryable`/`From<io::Error>`、`OssPoolStats::default` |
+//! | `live_oss_client_construct_ping_health` | `OssClient::{new, connect, new_with_retry, connect_with_retry, from_env, config, retry_config, is_closed, multipart_orphan_audits, orphan_audit_overflow_count, ping, health_check}` |
+//! | `live_oss_pool_construct_ping_health_stats` | `OssPool::{new, connect, new_with_retry, connect_with_retry, connect_with_provider, from_env, config, retry_config, provider_name, stats, ping, health_check, health}`（`connect_with_provider` 走自定义凭据提供者的真实探活） |
+//! | `live_oss_object_crud_roundtrip` | `OssClient::{put_object, head_object, get_object, list_objects, delete_object}`（含 404 映射 Backend、删除幂等） |
+//! | `live_oss_batch_objects_roundtrip` | `OssClient::{put_objects, get_objects, delete_objects}`（扇出逐项往返 + `DeleteMultipleObjects` 逐键结果合并） |
+//! | `live_oss_concurrent_puts` | 并发许可下的多任务 `put_object`/`get_object` 往返 |
+//! | `live_oss_presigned_url_roundtrip` | `OssClient::presign_url`（GET 免签直读 / 缺失对象 4xx / PUT 免签直写回读） |
+//! | `live_oss_multipart_high_level` | `OssClient::put_object_multipart`（3 分片完整编排 + 孤儿审计恒空） |
+//! | `live_oss_multipart_low_level_complete_and_abort` | `OssClient::{initiate_multipart, upload_part, complete_multipart, abort_multipart}`（abort 后 complete 必失败、abort 幂等） |
+//! | `live_oss_pool_data_plane_and_stats` | `OssPool::{put_object, get_object, head, delete_object, put_stream(单/多分片), get_stream(全量/Range/If-None-Match 304/缺失), stats}` |
+//! | `live_oss_close_fail_closed` | `OssClient::{close, is_closed}` 与 `OssPool::{close, stats}` 关闭后数据面 fail-closed 与 cancelled 计数 |
 //!
 //! ### 唯一不能 E2E 的项：`MultipartOrphanAudit::{key, upload_id}`
 //!
@@ -392,7 +393,7 @@ async fn live_oss_pure_surface_config_and_credentials() {
     let parts = split_parts(b"abcdefghij", 3);
     assert_eq!(parts.len(), 4);
     assert_eq!(parts[3], b"j");
-    assert!(split_parts(b"", 4).is_empty());
+    assert_eq!(split_parts(b"", 4), Vec::<&[u8]>::new());
     assert_eq!(split_parts(b"ab", 5).len(), 1);
 
     // ── 预签名自由函数（真实 endpoint/bucket 形态） ──────────────────────
@@ -534,7 +535,7 @@ async fn live_oss_pure_surface_config_and_credentials() {
     assert_eq!(stats.cancelled, 0);
 }
 
-/// `OssClient` 五个构造入口（均不发网络请求）+ ping / health_check 真实探活。
+/// `OssClient` 五个构造入口（均不发网络请求）+ ping / `health_check` 真实探活。
 #[tokio::test]
 #[ignore = "需要真实阿里云 OSS 与 FOUNDATIONX_OBJECTX_OSS_* 环境变量"]
 async fn live_oss_client_construct_ping_health() {
@@ -558,7 +559,7 @@ async fn live_oss_client_construct_ping_health() {
     assert_eq!(via_new.config().bucket, config.bucket);
     assert_eq!(via_env.config().bucket, config.bucket);
     assert_eq!(via_connect_retry.retry_config(), retry);
-    assert!(client.multipart_orphan_audits().is_empty());
+    assert_eq!(client.multipart_orphan_audits(), Vec::new());
     assert_eq!(client.orphan_audit_overflow_count(), 0);
     // clone 共享内部状态
     assert_eq!(client.clone().config().bucket, config.bucket);
@@ -580,7 +581,7 @@ async fn live_oss_client_construct_ping_health() {
     );
 }
 
-/// `OssPool` 全部构造入口（含自定义凭据提供者路径）+ ping / health_check / health。
+/// `OssPool` 全部构造入口（含自定义凭据提供者路径）+ ping / `health_check` / health。
 #[tokio::test]
 #[ignore = "需要真实阿里云 OSS 与 FOUNDATIONX_OBJECTX_OSS_* 环境变量"]
 async fn live_oss_pool_construct_ping_health_stats() {
@@ -661,7 +662,7 @@ async fn live_oss_object_crud_roundtrip() {
 
         let meta = m(client.head_object(&key_text).await)?;
         require!(
-            meta.size == payload_text.len() as u64,
+            meta.size == u64::try_from(payload_text.len()).unwrap_or(u64::MAX),
             "HEAD size 应为 {}: {meta:?}",
             payload_text.len()
         );
@@ -802,7 +803,12 @@ async fn live_oss_concurrent_puts() {
     let payloads: Vec<Bytes> = keys
         .iter()
         .enumerate()
-        .map(|(index, _)| Bytes::from(vec![(index as u8) + 1; 1024 * (index + 1)]))
+        .map(|(index, _)| {
+            Bytes::from(vec![
+                u8::try_from(index).unwrap_or(0) + 1;
+                1024 * (index + 1)
+            ])
+        })
         .collect();
 
     let outcome: Result<(), String> = async {
@@ -951,7 +957,7 @@ async fn live_oss_multipart_high_level() {
     let part_size = MIN_MULTIPART_PART_BYTES;
     let data = Bytes::from(
         (0..part_size * 2 + 4096)
-            .map(|index| (index % 251) as u8)
+            .map(|index| u8::try_from(index % 251).unwrap_or(0))
             .collect::<Vec<_>>(),
     );
 
@@ -962,7 +968,7 @@ async fn live_oss_multipart_high_level() {
 
         let meta = m(client.head_object(&key).await)?;
         require!(
-            meta.size == data.len() as u64,
+            meta.size == u64::try_from(data.len()).unwrap_or(u64::MAX),
             "multipart 对象 size 应为 {}: {meta:?}",
             data.len()
         );
@@ -1002,7 +1008,7 @@ async fn live_oss_multipart_low_level_complete_and_abort() {
     let keys = vec![key_complete.clone(), key_abort.clone()];
     let part1 = Bytes::from(
         (0..MIN_MULTIPART_PART_BYTES)
-            .map(|index| (index % 249) as u8)
+            .map(|index| u8::try_from(index % 249).unwrap_or(0))
             .collect::<Vec<_>>(),
     );
     let part2 = Bytes::from_static(b"ossx-live-multipart-tail");
@@ -1031,7 +1037,7 @@ async fn live_oss_multipart_low_level_complete_and_abort() {
         );
         let meta = m(client.head_object(&key_complete).await)?;
         require!(
-            meta.size == expected.len() as u64,
+            meta.size == u64::try_from(expected.len()).unwrap_or(u64::MAX),
             "对象 size 应为 {}: {meta:?}",
             expected.len()
         );
@@ -1074,8 +1080,8 @@ async fn live_oss_multipart_low_level_complete_and_abort() {
     outcome.expect("live 用例主体必须成功");
 }
 
-/// `OssPool` 数据面：put/get/head/delete + 计数；put_stream 单/多分片；
-/// get_stream 全量 / Range / If-None-Match 304 / 缺失对象。
+/// `OssPool` 数据面：put/get/head/delete + 计数；`put_stream` 单/多分片；
+/// `get_stream` 全量 / Range / If-None-Match 304 / 缺失对象。
 #[tokio::test]
 #[ignore = "需要真实阿里云 OSS 与 FOUNDATIONX_OBJECTX_OSS_* 环境变量"]
 async fn live_oss_pool_data_plane_and_stats() {
@@ -1087,9 +1093,13 @@ async fn live_oss_pool_data_plane_and_stats() {
     let key_multi = format!("{prefix}pool/stream-multi.bin");
     let keys = vec![key_obj.clone(), key_single.clone(), key_multi.clone()];
     let payload = Bytes::from_static(b"ossx pool live payload");
-    let single_data = Bytes::from((0..4096_u32).map(|index| index as u8).collect::<Vec<_>>());
+    let single_data = Bytes::from(
+        (0..4096_u32)
+            .map(|index| u8::try_from(index % 256).unwrap_or(0))
+            .collect::<Vec<_>>(),
+    );
     let multi_data: Vec<u8> = (0..MIN_MULTIPART_PART_BYTES * 2 + 512)
-        .map(|index| (index % 253) as u8)
+        .map(|index| u8::try_from(index % 253).unwrap_or(0))
         .collect();
 
     let outcome: Result<(), String> = async {
@@ -1099,7 +1109,7 @@ async fn live_oss_pool_data_plane_and_stats() {
         require!(fetched == payload, "pool 文本往返必须一致");
         let meta = m(pool.head(&key_obj).await)?;
         require!(
-            meta.size == payload.len() as u64,
+            meta.size == u64::try_from(payload.len()).unwrap_or(u64::MAX),
             "pool HEAD size 不符: {meta:?}"
         );
 
@@ -1112,14 +1122,14 @@ async fn live_oss_pool_data_plane_and_stats() {
             )
             .await)?;
         require!(
-            meta.size == single_data.len() as u64,
+            meta.size == u64::try_from(single_data.len()).unwrap_or(u64::MAX),
             "单分片 put_stream size 不符: {meta:?}"
         );
         let (meta, mut stream) = m(pool
             .get_stream(&key_single, DownloadOptions::default())
             .await)?;
         require!(
-            meta.size == single_data.len() as u64,
+            meta.size == u64::try_from(single_data.len()).unwrap_or(u64::MAX),
             "get_stream meta size 不符: {meta:?}"
         );
         let collected = collect_stream(&mut stream).await?;
@@ -1144,7 +1154,7 @@ async fn live_oss_pool_data_plane_and_stats() {
             .get_stream(&key_multi, DownloadOptions::default())
             .await)?;
         require!(
-            meta.size == multi_data.len() as u64,
+            meta.size == u64::try_from(multi_data.len()).unwrap_or(u64::MAX),
             "多分片 meta size 不符: {meta:?}"
         );
         let collected = collect_stream(&mut stream).await?;

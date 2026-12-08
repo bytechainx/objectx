@@ -37,7 +37,7 @@ pub(crate) fn object_url(base: &Url, key: &str) -> OssResult<Url> {
     {
         let mut segments = url
             .path_segments_mut()
-            .map_err(|_| OssError::Config("oss base URL 不能作为 path base".into()))?;
+            .map_err(|()| OssError::Config("oss base URL 不能作为 path base".into()))?;
         segments.clear();
         for part in key.split('/') {
             if !part.is_empty() {

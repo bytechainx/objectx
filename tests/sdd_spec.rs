@@ -2,7 +2,12 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
+)]
+#![expect(
+    clippy::doc_markdown,
+    reason = "文件头含机器解析的 SPEC-MAP 映射行，需保持原文不插入反引号"
 )]
 //! SDD 规格对照（特性 002）：把 docs/标准.md 的章节条款转成可执行断言，合并自 oss_sdd_spec.rs 与 s3_sdd_spec.rs，minio 断言见 mod minio。
 //!
@@ -46,6 +51,8 @@ mod oss {
     /// 不含领域模型或业务编排。
     #[test]
     fn assert_positioning() {
+        fn assert_send_sync<T: Send + Sync>() {}
+
         let manifest =
             std::fs::read_to_string(format!("{MANIFEST}/Cargo.toml")).expect("Cargo.toml");
         for internal in ["kernel", "contracts", "observex", "resiliencx"] {
@@ -56,7 +63,7 @@ mod oss {
         }
         // 签名与预签名是纯函数：不需要任何客户端句柄即可工作。
         let signature = sign_v1("secret", "GET", "", "", "date", "", "/bucket/key");
-        assert!(!signature.is_empty());
+        assert_ne!(signature, "");
         let url = objectx::oss::presign_url(
             "https://oss.example.com",
             "bucket",
@@ -69,7 +76,6 @@ mod oss {
         assert!(url.contains("Signature="), "{url}");
 
         // 数据面走显式句柄类型，且可跨线程共享。
-        fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<objectx::oss::OssClient>();
         assert_send_sync::<OssPool>();
         assert_send_sync::<OssConfig>();
@@ -359,10 +365,11 @@ mod s3 {
             "https://s3.us-east-1.amazonaws.com"
         );
 
-        fn assert_send_sync<T: Send + Sync>() {}
         assert_send_sync::<S3Client>();
         assert_send_sync::<S3Config>();
     }
+
+    fn assert_send_sync<T: Send + Sync>() {}
 
     /// S-2：`ObjectKey` 是唯一合法键入口；SigV4 统一走纯函数原语并遵守 S3 编码规则；
     /// XML 解析统一走 `xml` 模块；环境变量使用 `ENV_*` 常量。

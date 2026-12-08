@@ -3,9 +3,19 @@
 //! 迁至子模块后仍可访问 `pool` 的私有 `PoolInner` 与内部方法；
 //! 被父模块调用的入口放宽为 `pub(super)`。
 
-use super::*;
+use super::{
+    build_complete_xml, build_delete_multiple_objects_xml, content_md5, map_network,
+    object_meta_from_headers, object_url, parse_delete_result, parse_upload_id,
+    put_output_from_headers, read_limited_body, sign, signed_headers, signed_headers_with,
+    status_error, validate_upload_id, Bytes, DeleteObjectsResult, Method, ObjectMeta, OssError,
+    OssPool, OssResult, PutObjectOutput, StatusCode,
+};
 
 impl OssPool {
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "内部单次 PUT 辅助，直接透传 sse 与 forbid_overwrite 两个协议头开关"
+    )]
     pub(super) async fn put_once(
         &self,
         key: &str,
@@ -250,6 +260,10 @@ impl OssPool {
         ))
     }
 
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "内部 multipart 初始化辅助，直接透传 sse 协议头开关"
+    )]
     pub(super) async fn init_mp_once(&self, key: &str, sse: bool) -> OssResult<String> {
         let credentials = self.credentials().await?;
         let resource = sign::canonicalized_resource_with_subresources(
@@ -292,6 +306,10 @@ impl OssPool {
         parse_upload_id(&body)
     }
 
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "内部 multipart 分片上传辅助，直接透传 sse 协议头开关"
+    )]
     pub(super) async fn upload_part_once(
         &self,
         key: &str,

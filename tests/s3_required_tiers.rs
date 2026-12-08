@@ -1,4 +1,9 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "集成测试允许使用 unwrap/expect/panic 快速失败"
+)]
 //! 验收：六层测试入口文件必须存在且带机器可识别标记。
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");

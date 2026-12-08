@@ -21,16 +21,28 @@ use super::{OssPool, OssPoolStats, PoolInner};
 
 impl OssPool {
     /// 同步构造：只做配置校验与连接池预热，不发起网络请求。
+    ///
+    /// # Errors
+    ///
+    /// 当配置校验失败或底层 HTTP 客户端构建失败时返回 [`OssError`]。
     pub fn new(config: OssConfig) -> OssResult<Self> {
         Self::new_with_retry(config, default_retry_config(), None)
     }
 
     /// 按配置建立连接池（异步入口，语义同 [`OssPool::new`]）。
+    ///
+    /// # Errors
+    ///
+    /// 当配置校验失败或底层 HTTP 客户端构建失败时返回 [`OssError`]。
     pub async fn connect(config: OssConfig) -> OssResult<Self> {
-        Self::new(config)
+        std::future::ready(Self::new(config)).await
     }
 
     /// 同步构造并使用自定义重试配置。
+    ///
+    /// # Errors
+    ///
+    /// 当配置或重试参数非法、endpoint 非法或底层 HTTP 客户端构建失败时返回 [`OssError`]。
     pub fn new_with_retry(
         config: OssConfig,
         retry: RetryConfig,
@@ -80,20 +92,37 @@ impl OssPool {
     }
 
     /// 异步构造并使用自定义重试配置与凭据提供者。
+    ///
+    /// # Errors
+    ///
+    /// 当配置或重试参数非法或底层 HTTP 客户端构建失败时返回 [`OssError`]。
     pub async fn connect_with_retry(config: OssConfig, retry: RetryConfig) -> OssResult<Self> {
-        Self::new_with_retry(config, retry, None)
+        std::future::ready(Self::new_with_retry(config, retry, None)).await
     }
 
     /// 异步构造并注入自定义凭据提供者（用于 STS / 自建凭据服务）。
+    ///
+    /// # Errors
+    ///
+    /// 当配置或重试参数非法或底层 HTTP 客户端构建失败时返回 [`OssError`]。
     pub async fn connect_with_provider(
         config: OssConfig,
         retry: RetryConfig,
         credential_provider: Arc<dyn CredentialProvider>,
     ) -> OssResult<Self> {
-        Self::new_with_retry(config, retry, Some(credential_provider))
+        std::future::ready(Self::new_with_retry(
+            config,
+            retry,
+            Some(credential_provider),
+        ))
+        .await
     }
 
     /// 从 `FOUNDATIONX_OBJECTX_OSS_*` 环境变量构造。
+    ///
+    /// # Errors
+    ///
+    /// 当必需环境变量缺失、取值非法或底层 HTTP 客户端构建失败时返回 [`OssError`]。
     pub fn from_env() -> OssResult<Self> {
         Self::new(OssConfig::from_env()?)
     }
@@ -140,7 +169,7 @@ impl OssPool {
 
     /// 流式 multipart 补偿失败后登记的孤儿分片审计快照（有界）。
     ///
-    /// UploadId 属运维敏感标识：只应交给受控补偿流程（如 bucket lifecycle
+    /// `UploadId` 属运维敏感标识：只应交给受控补偿流程（如 bucket lifecycle
     /// `AbortIncompleteMultipartUpload` 或显式 abort），禁止写入公共日志。
     #[must_use]
     pub fn multipart_orphan_audits(&self) -> Vec<crate::oss::MultipartOrphanAudit> {

@@ -2,7 +2,12 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
+)]
+#![expect(
+    clippy::doc_markdown,
+    reason = "文件头含机器解析的 AIDD 元数据行，需保持原文不插入反引号"
 )]
 //! AIDD 对抗 / 边界用例（特性 002），合并自 oss_aidd_boundary.rs 与 s3_aidd_boundary.rs，minio 边界见 mod minio。
 //!
@@ -194,7 +199,10 @@ mod oss {
         assert!(closed.delete_object("k").await.is_err());
         // 批量数据面同样 fail-closed：扇出逐项落 Err，delete_objects 整体 Err。
         let puts = closed
-            .put_objects(&[("k", Bytes::from_static(b"x"))], &Default::default())
+            .put_objects(
+                &[("k", Bytes::from_static(b"x"))],
+                &objectx::oss::UploadOptions::default(),
+            )
             .await;
         assert!(puts[0].result.is_err());
         let gets = closed.get_objects(&["k"]).await;
@@ -297,7 +305,7 @@ mod oss {
                     ("k1", Bytes::from_static(b"1")),
                     ("k2", Bytes::from_static(b"2")),
                 ],
-                &Default::default(),
+                &objectx::oss::UploadOptions::default(),
             )
             .await;
         assert_eq!(puts.len(), 2);
@@ -370,7 +378,7 @@ mod s3 {
     #[test]
     fn object_key_byte_boundaries() {
         let exactly_max = "k".repeat(MAX_OBJECT_KEY_BYTES);
-        let key = ObjectKey::new(exactly_max.clone()).expect("1024 字节必须合法");
+        let key = ObjectKey::new(exactly_max).expect("1024 字节必须合法");
         assert_eq!(key.as_str().len(), MAX_OBJECT_KEY_BYTES);
 
         let too_long = "k".repeat(MAX_OBJECT_KEY_BYTES + 1);
@@ -708,7 +716,9 @@ mod minio {
     ];
 
     fn env_guard() -> std::sync::MutexGuard<'static, ()> {
-        let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for key in ALL_ENV {
             std::env::remove_var(key);
         }

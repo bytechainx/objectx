@@ -15,7 +15,7 @@
 //!   / `get_object_bytes` / `delete_object` / `head_object` / `list_objects_v2`。
 //! - **寻址风格**：默认 virtual-hosted（`{bucket}.{endpoint}/{key}`，与 AWS 一致），
 //!   [`S3Config::force_path_style`] 可切换为 path-style（`{endpoint}/{bucket}/{key}`），
-//!   用于带点号的桶名或 MinIO / Ceph 等自建网关。
+//!   用于带点号的桶名或 `MinIO` / Ceph 等自建网关。
 //! - **并发与重试**：[`S3Config::max_in_flight`] 以 `tokio::sync::Semaphore` 背压；
 //!   失败按 [`RetryConfig`] 指数退避 + 抖动重试（可加总 deadline），
 //!   [`S3Error::is_retryable`] 区分瞬时故障与永久故障。
@@ -82,7 +82,7 @@
 //! | [`presign_get`] / [`presign_put`] / [`presign_url`] / [`PresignOptions`] | 预签名 URL |
 //! | [`S3Error`] / [`S3Result`] | 错误类型与 `Result` 别名 |
 //! | [`RetryConfig`] / [`with_retry`] / [`with_retry_deadline`] / [`backoff_delay`] | 重试策略（crate 内独立实现） |
-//! | [`sign_request`] / [`canonical_request`] / [`percent_encode`] / [`signing_key`] | SigV4 原语（纯函数，便于复用与验证） |
+//! | [`sign_request`] / [`canonical_request`] / [`percent_encode`] / [`signing_key`] | `SigV4` 原语（纯函数，便于复用与验证） |
 //! | [`parse_list_objects_v2`] / [`ListObjectsResult`] | `ListObjectsV2` 响应解析 |
 //! | [`build_delete_objects_body`] / [`parse_delete_objects`] | 批量删除请求体构造与结果解析 |
 //! | [`BatchItem`] / [`DeleteError`] / [`DeleteObjectsResult`] / [`MAX_DELETE_OBJECTS`] | 批量数据面：扇出逐项成败与协议级批量删除 |
@@ -99,7 +99,8 @@
         clippy::unwrap_used,
         clippy::expect_used,
         clippy::panic,
-        clippy::unreachable
+        clippy::unreachable,
+        reason = "单元测试允许使用 unwrap/expect/panic/unreachable 快速失败"
     )
 )]
 #![deny(missing_docs)]

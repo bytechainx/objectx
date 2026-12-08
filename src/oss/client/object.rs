@@ -1,6 +1,12 @@
 //! [`OssClient`] 的对象读写（含单次请求实现）。
 
-use super::*;
+use super::{
+    canonicalized_resource, canonicalized_resource_with_subresources, map_network, map_status,
+    normalize_key, object_meta_from_headers, object_url, parse_list_result,
+    put_output_from_headers, read_limited_body, signed_headers, signed_headers_with, status_error,
+    with_retry_deadline, Bytes, ListPage, Method, ObjectMeta, OssClient, OssError, OssResult,
+    PutObjectOutput, StatusCode, UploadOptions,
+};
 
 impl OssClient {
     /// 上传对象（含重试）。
@@ -8,6 +14,10 @@ impl OssClient {
     /// `data` 必须整体驻留内存；大于 [`OssConfig::max_buffer_bytes`] 的对象
     /// 请改用 [`OssClient::put_object_multipart`]。丢弃 `ETag` 与版本回执，
     /// 需要回执时用 [`OssClient::put_object_with`]。
+    ///
+    /// # Errors
+    ///
+    /// 当对象大小超限、key 非法、超时或网络/服务端异常时返回 [`OssError`]。
     pub async fn put_object(&self, key: &str, data: Bytes) -> OssResult<()> {
         self.put_object_with(key, data, &UploadOptions::default())
             .await
@@ -19,6 +29,10 @@ impl OssClient {
     /// `options.metadata` 与 `options.part_size` 在单次 `PUT` 路径上不生效
     /// （前者仅流式/分片路径使用，后者是分片尺寸）；`content_type`
     /// 缺省时使用 `application/octet-stream`。
+    ///
+    /// # Errors
+    ///
+    /// 当对象大小超限、key 非法、超时或网络/服务端异常时返回 [`OssError`]。
     pub async fn put_object_with(
         &self,
         key: &str,
@@ -96,6 +110,10 @@ impl OssClient {
     }
 
     /// 下载对象（含重试）。
+    ///
+    /// # Errors
+    ///
+    /// 当 key 非法、对象不存在、响应超限、超时或网络/服务端异常时返回 [`OssError`]。
     pub async fn get_object(&self, key: &str) -> OssResult<Bytes> {
         let key = key.to_string();
         let this = self.clone();
@@ -161,6 +179,10 @@ impl OssClient {
     }
 
     /// 取对象元数据（HEAD，含重试）。
+    ///
+    /// # Errors
+    ///
+    /// 当 key 非法、对象不存在、超时或网络/服务端异常时返回 [`OssError`]。
     pub async fn head_object(&self, key: &str) -> OssResult<ObjectMeta> {
         let key = key.to_string();
         let this = self.clone();
@@ -225,6 +247,10 @@ impl OssClient {
     }
 
     /// 删除对象（幂等：不存在亦视为成功；含重试）。
+    ///
+    /// # Errors
+    ///
+    /// 当 key 非法、超时或网络/服务端异常时返回 [`OssError`]。
     pub async fn delete_object(&self, key: &str) -> OssResult<()> {
         let key = key.to_string();
         let this = self.clone();
@@ -292,6 +318,10 @@ impl OssClient {
     /// 列出对象（ListObjects V2，含 continuation-token 翻页；含重试）。
     ///
     /// 返回对象 key 列表；`prefix` 为空时列 bucket 全部对象。
+    ///
+    /// # Errors
+    ///
+    /// 当超时、XML 解析失败或网络/服务端异常时返回 [`OssError`]。
     pub async fn list_objects(&self, prefix: &str) -> OssResult<Vec<String>> {
         let this = self.clone();
         let prefix = prefix.to_string();

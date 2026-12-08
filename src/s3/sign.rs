@@ -26,11 +26,11 @@ use sha2::{Digest, Sha256};
 
 use crate::s3::types::ObjectKey;
 
-/// SigV4 算法名。
+/// `SigV4` 算法名。
 pub const ALGORITHM: &str = "AWS4-HMAC-SHA256";
-/// SigV4 凭据范围终结串。
+/// `SigV4` 凭据范围终结串。
 pub const TERMINATOR: &str = "aws4_request";
-/// S3 的 SigV4 服务名。
+/// S3 的 `SigV4` 服务名。
 pub const S3_SERVICE: &str = "s3";
 /// 请求体未参与签名时使用的占位哈希（需要 HTTPS 且服务端支持）。
 pub const UNSIGNED_PAYLOAD: &str = "UNSIGNED-PAYLOAD";
@@ -88,7 +88,7 @@ pub fn hmac_sha256(key: &[u8], msg: &[u8]) -> Vec<u8> {
     mac.finalize().into_bytes().to_vec()
 }
 
-/// 派生 SigV4 签名密钥：
+/// 派生 `SigV4` 签名密钥：
 /// `HMAC(HMAC(HMAC(HMAC("AWS4" + secret, date), region), service), "aws4_request")`。
 #[must_use]
 pub fn signing_key(
@@ -110,6 +110,10 @@ pub fn signing_key(
 /// `encode_slash` 为 `true` 时 `/` 也会被编码（查询串用），为 `false` 时保留
 /// `/`（对象键拼路径用）。
 #[must_use]
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "对外公开的 SigV4 百分号编码原语，保持现有 encode_slash 开关 API 兼容"
+)]
 pub fn percent_encode(value: &str, encode_slash: bool) -> String {
     let mut encoded = String::with_capacity(value.len());
     for byte in value.as_bytes() {
@@ -303,7 +307,7 @@ impl fmt::Debug for SignRequest<'_> {
     }
 }
 
-/// 一次 SigV4 签名的完整结果（不含任何凭据）。
+/// 一次 `SigV4` 签名的完整结果（不含任何凭据）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Signature {
     /// `Authorization` 头取值。
@@ -320,7 +324,7 @@ pub struct Signature {
     pub credential_scope: String,
 }
 
-/// 执行 SigV4 签名（header 方式）。
+/// 执行 `SigV4` 签名（header 方式）。
 #[must_use]
 pub fn sign_request(request: &SignRequest<'_>) -> Signature {
     let date = date_stamp(request.amz_date);

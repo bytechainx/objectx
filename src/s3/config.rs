@@ -122,7 +122,7 @@ pub struct S3Config {
     /// `UNSIGNED-PAYLOAD` 表示签名**不覆盖请求体**。走 HTTPS 时传输层仍能保证
     /// 完整性，但若同时是明文 HTTP，请求体在链路上可被篡改而签名依然有效——
     /// 两个环节同时失守。因此默认拒绝；
-    /// 只有使用方显式确认这是可接受的降级（例如本地 MinIO 调试）时才放行。
+    /// 只有使用方显式确认这是可接受的降级（例如本地 `MinIO` 调试）时才放行。
     pub allow_unsigned_payload_over_http: bool,
     /// 单次请求超时（毫秒），上限 [`HARD_MAX_REQUEST_TIMEOUT_MS`]。
     pub request_timeout_ms: u64,
@@ -191,6 +191,10 @@ impl S3Config {
     /// 从环境变量加载（前缀 `FOUNDATIONX_OBJECTX_S3_`），未设置项使用默认值。
     ///
     /// 加载后立即 [`validate`](Self::validate)。
+    ///
+    /// # Errors
+    ///
+    /// 当必填环境变量缺失、取值非法或配置校验失败时返回 [`S3Error::Config`]。
     pub fn from_env() -> S3Result<Self> {
         let mut config = Self::default();
         config.apply_env_overrides()?;
@@ -219,6 +223,10 @@ impl S3Config {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// 当 TOML 语法非法、包含未知/敏感字段或非凭据字段校验失败时返回 [`S3Error::Config`]。
     pub fn from_toml(text: &str) -> S3Result<Self> {
         let config: Self = toml::from_str(text)
             .map_err(|error| S3Error::Config(format!("TOML 解析失败: {}", error.message())))?;
@@ -227,6 +235,10 @@ impl S3Config {
     }
 
     /// 完整校验配置合法性（建立连接前 fail-fast），含凭据非空。
+    ///
+    /// # Errors
+    ///
+    /// 当任意配置字段或凭据非法时返回 [`S3Error::Config`]。
     pub fn validate(&self) -> S3Result<()> {
         self.validate_shape()?;
         if self.access_key_id.trim().is_empty() {
@@ -235,11 +247,7 @@ impl S3Config {
         if self.access_key_secret.is_empty() {
             return Err(S3Error::Config("access_key_secret 不能为空".to_owned()));
         }
-        if self
-            .session_token
-            .as_deref()
-            .is_some_and(|token| token.is_empty())
-        {
+        if self.session_token.as_deref().is_some_and(str::is_empty) {
             return Err(S3Error::Config(
                 "session_token 若配置则不能为空字符串".to_owned(),
             ));
@@ -255,11 +263,7 @@ impl S3Config {
         if self.access_key_id.trim().is_empty() {
             return Err(S3Error::Config("access_key_id 不能为空".to_owned()));
         }
-        if self
-            .session_token
-            .as_deref()
-            .is_some_and(|token| token.is_empty())
-        {
+        if self.session_token.as_deref().is_some_and(str::is_empty) {
             return Err(S3Error::Config(
                 "session_token 若配置则不能为空字符串".to_owned(),
             ));
@@ -690,7 +694,7 @@ endpoint = "https://minio.example.com:9000"
         assert_eq!(config.max_retries, 4);
         assert_eq!(config.max_in_flight, 8);
         // 敏感字段只能经环境变量/构建器注入。
-        assert!(config.access_key_secret.is_empty());
+        assert_eq!(config.access_key_secret, "");
         assert!(config.session_token.is_none());
 
         // 密钥不允许写入 TOML（错误消息不回显取值）。

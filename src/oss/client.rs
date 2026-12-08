@@ -90,7 +90,7 @@ struct Inner {
 
 /// multipart future 被取消或清理失败后留下的补偿记录。
 ///
-/// UploadId 不是凭据，但仍属于运维敏感标识；调用方只应将其交给受控清理流程
+/// `UploadId` 不是凭据，但仍属于运维敏感标识；调用方只应将其交给受控清理流程
 /// （[`OssClient::abort_multipart`]），禁止写入公共日志或低基数指标标签。
 #[derive(Clone, PartialEq, Eq)]
 pub struct MultipartOrphanAudit {
@@ -197,14 +197,14 @@ pub(crate) use self::xml::{
 
 // ── 分页解析与 multipart 计划 / 孤儿风险辅助（crate 内共享） ──────────────────
 
-/// ListObjects V2 单页结果。
+/// `ListObjects` V2 单页结果。
 struct ListPage {
     keys: Vec<String>,
     next_token: Option<String>,
     truncated: bool,
 }
 
-/// 解析 ListObjects V2 响应 XML（quick-xml 流式）。
+/// 解析 `ListObjects` V2 响应 XML（quick-xml 流式）。
 fn parse_list_result(bytes: &[u8]) -> OssResult<ListPage> {
     use quick_xml::events::Event;
     use quick_xml::Reader;
@@ -306,7 +306,7 @@ fn mark_unknown_initiate_orphan_risk(error: OssError) -> OssError {
     error
 }
 
-fn mark_known_orphan_risk(primary: OssError, upload_id: &str) -> OssError {
+fn mark_known_orphan_risk(primary: &OssError, upload_id: &str) -> OssError {
     let context = format!(
         "multipart orphan_risk=true upload_id={upload_id}; cleanup deadline exhausted; primary={primary}"
     );
@@ -430,7 +430,7 @@ mod tests {
 
     #[test]
     fn parse_list_result_untruncated_has_no_token() {
-        let xml = br#"<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>a</Key></Contents></ListBucketResult>"#;
+        let xml = b"<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>a</Key></Contents></ListBucketResult>";
         let page = parse_list_result(xml).expect("parse");
         assert_eq!(page.keys, vec!["a".to_string()]);
         assert!(!page.truncated);
@@ -440,7 +440,7 @@ mod tests {
     #[test]
     fn parse_list_result_handles_empty_document() {
         let page = parse_list_result(b"").expect("空文档应按空页处理");
-        assert!(page.keys.is_empty());
+        assert_eq!(page.keys, Vec::<String>::new());
         assert!(!page.truncated);
         assert!(page.next_token.is_none());
     }
@@ -582,12 +582,12 @@ mod tests {
         let kept = mark_unknown_initiate_orphan_risk(OssError::Config("i".into()));
         assert!(matches!(kept, OssError::Config(_)));
 
-        let timed_out = mark_known_orphan_risk(OssError::Timeout("d".into()), "up-1");
+        let timed_out = mark_known_orphan_risk(&OssError::Timeout("d".into()), "up-1");
         assert!(matches!(timed_out, OssError::Timeout(_)));
         assert!(timed_out.to_string().contains("up-1"));
-        let cancelled = mark_known_orphan_risk(OssError::Unsupported("c".into()), "up-2");
+        let cancelled = mark_known_orphan_risk(&OssError::Unsupported("c".into()), "up-2");
         assert!(matches!(cancelled, OssError::Unsupported(_)));
-        let other = mark_known_orphan_risk(OssError::Connection("t".into()), "up-3");
+        let other = mark_known_orphan_risk(&OssError::Connection("t".into()), "up-3");
         assert!(matches!(other, OssError::Backend(_)));
 
         let merged = merge_abort_result(

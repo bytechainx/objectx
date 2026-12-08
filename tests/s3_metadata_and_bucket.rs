@@ -2,12 +2,14 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试夹具允许直接解包与断言"
 )]
 //! 本地 HTTP Mock 集成测试：覆盖 `OBJ-GAP-1`（`x-amz-meta-*` 透传与回填）、
 //! `OBJ-GAP-2`（元数据键下划线 `_` 与小写归一化）与 `OBJ-GAP-3`（`create_bucket` / `ensure_bucket`）。
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -107,7 +109,7 @@ fn spawn_scripted_server(
     let listener = TcpListener::bind("127.0.0.1:0").expect("绑定本地端口必须成功");
     let addr = listener.local_addr().expect("读取地址");
     let recorded = Arc::new(Mutex::new(Vec::new()));
-    let recorded_srv = recorded.clone();
+    let recorded_srv = Arc::clone(&recorded);
     let handle = std::thread::spawn(move || {
         for (status, headers, body) in responses {
             let Ok((mut stream, _)) = listener.accept() else {
@@ -118,7 +120,7 @@ fn spawn_scripted_server(
             }
             let mut resp = format!("{status}\r\ncontent-length: {}\r\n", body.len());
             for (k, v) in headers {
-                resp.push_str(&format!("{k}: {v}\r\n"));
+                let _ = write!(resp, "{k}: {v}\r\n");
             }
             resp.push_str("connection: close\r\n\r\n");
             resp.push_str(body);
@@ -343,16 +345,16 @@ async fn roundtrip_user_metadata_and_conditional_put_mock() {
 
             let resp = match (req.method.as_str(), req.target.as_str()) {
                 ("PUT", "/archive-bucket") => {
-                    if !bucket_created {
-                        bucket_created = true;
-                        "HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
-                            .to_owned()
-                    } else {
+                    if bucket_created {
                         let body = "<Error><Code>BucketAlreadyOwnedByYou</Code><Message>Owned</Message></Error>";
                         format!(
                             "HTTP/1.1 409 Conflict\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                             body.len()
                         )
+                    } else {
+                        bucket_created = true;
+                        "HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                            .to_owned()
                     }
                 }
                 ("PUT", path) => {
@@ -398,7 +400,7 @@ async fn roundtrip_user_metadata_and_conditional_put_mock() {
                             obj.content_type
                         );
                         for (k, v) in &obj.user_meta {
-                            out.push_str(&format!("{k}: {v}\r\n"));
+                            let _ = write!(out, "{k}: {v}\r\n");
                         }
                         out.push_str("connection: close\r\n\r\n");
                         out
@@ -417,7 +419,7 @@ async fn roundtrip_user_metadata_and_conditional_put_mock() {
                             obj.content_type
                         );
                         for (k, v) in &obj.user_meta {
-                            out.push_str(&format!("{k}: {v}\r\n"));
+                            let _ = write!(out, "{k}: {v}\r\n");
                         }
                         out.push_str("connection: close\r\n\r\n");
                         out.push_str(&String::from_utf8_lossy(&obj.body));

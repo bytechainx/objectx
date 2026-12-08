@@ -78,13 +78,16 @@ pub(crate) fn parse_delete_result(xml: &str) -> OssResult<DeleteObjectsResult> {
                 match current.as_slice() {
                     ["DeleteResult", "Deleted", "Key"] => result.deleted.push(value.to_owned()),
                     ["DeleteResult", "Error", "Key"] => {
-                        pending.get_or_insert_with(DeleteError::default).key = value.to_owned();
+                        value.clone_into(&mut pending.get_or_insert_with(DeleteError::default).key);
                     }
                     ["DeleteResult", "Error", "Code"] => {
-                        pending.get_or_insert_with(DeleteError::default).code = value.to_owned();
+                        value
+                            .clone_into(&mut pending.get_or_insert_with(DeleteError::default).code);
                     }
                     ["DeleteResult", "Error", "Message"] => {
-                        pending.get_or_insert_with(DeleteError::default).message = value.to_owned();
+                        value.clone_into(
+                            &mut pending.get_or_insert_with(DeleteError::default).message,
+                        );
                     }
                     ["DeleteResult", "Error"] => {
                         if let Some(entry) = pending.take() {
@@ -127,7 +130,7 @@ fn local_name(raw: &[u8]) -> String {
     }
 }
 
-/// 从 InitiateMultipartUploadResult XML 中提取并校验 UploadId。
+/// 从 `InitiateMultipartUploadResult` XML 中提取并校验 `UploadId`。
 pub(crate) fn parse_upload_id(xml: &str) -> OssResult<String> {
     const OPEN: &str = "<UploadId>";
     const CLOSE: &str = "</UploadId>";
@@ -144,7 +147,7 @@ pub(crate) fn parse_upload_id(xml: &str) -> OssResult<String> {
     Ok(upload_id.to_owned())
 }
 
-/// 构造 CompleteMultipartUpload XML（含 XML 转义与分片校验）。
+/// 构造 `CompleteMultipartUpload` XML（含 XML 转义与分片校验）。
 pub(crate) fn build_complete_xml(parts: &[(u32, String)]) -> OssResult<String> {
     validate_complete_parts(parts)?;
     let mut xml = String::from("<CompleteMultipartUpload>");

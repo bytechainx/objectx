@@ -122,6 +122,10 @@ impl std::fmt::Debug for OssPool {
 impl OssPool {
     /// 上传对象（整体驻留内存，含重试）。丢弃 `ETag` 与版本回执，
     /// 需要回执时用 [`OssPool::put_object_with`]。
+    ///
+    /// # Errors
+    ///
+    /// 当连接池已关闭、key 非法、对象超限、超时或网络/服务端异常时返回 [`OssError`]。
     #[tracing::instrument(skip(self, key, data))]
     pub async fn put_object(&self, key: impl Into<String>, data: Bytes) -> OssResult<()> {
         self.put_object_with(key, data, &UploadOptions::default())
@@ -133,6 +137,10 @@ impl OssPool {
     ///
     /// `options.metadata` 与 `options.part_size` 在单次 `PUT` 路径上不生效；
     /// `forbid_overwrite` 同名存在时映射为后端错误（HTTP 409）。
+    ///
+    /// # Errors
+    ///
+    /// 当连接池已关闭、key 非法、对象超限、超时或网络/服务端异常时返回 [`OssError`]。
     #[tracing::instrument(skip(self, key, data, options))]
     pub async fn put_object_with(
         &self,
@@ -156,11 +164,15 @@ impl OssPool {
             },
         )
         .await;
-        self.record(&self.inner.puts_ok, &self.inner.puts_err, result.is_ok());
+        Self::record(&self.inner.puts_ok, &self.inner.puts_err, &result);
         result
     }
 
     /// 下载对象（整体驻留内存，含重试）。
+    ///
+    /// # Errors
+    ///
+    /// 当连接池已关闭、key 非法、对象不存在、响应超限、超时或网络/服务端异常时返回 [`OssError`]。
     #[tracing::instrument(skip(self, key))]
     pub async fn get_object(&self, key: impl Into<String>) -> OssResult<Bytes> {
         let key = normalize_key(&key.into())?;
@@ -174,11 +186,15 @@ impl OssPool {
             },
         )
         .await;
-        self.record(&self.inner.gets_ok, &self.inner.gets_err, result.is_ok());
+        Self::record(&self.inner.gets_ok, &self.inner.gets_err, &result);
         result
     }
 
     /// 删除对象（幂等，含重试）。
+    ///
+    /// # Errors
+    ///
+    /// 当连接池已关闭、key 非法、超时或网络/服务端异常时返回 [`OssError`]。
     #[tracing::instrument(skip(self, key))]
     pub async fn delete_object(&self, key: impl Into<String>) -> OssResult<()> {
         let key = normalize_key(&key.into())?;
@@ -192,11 +208,7 @@ impl OssPool {
             },
         )
         .await;
-        self.record(
-            &self.inner.deletes_ok,
-            &self.inner.deletes_err,
-            result.is_ok(),
-        );
+        Self::record(&self.inner.deletes_ok, &self.inner.deletes_err, &result);
         result
     }
 
@@ -242,6 +254,10 @@ impl OssPool {
     ///
     /// key 在发起请求前统一校验，任一非法即整体返回 [`OssError::Config`]；
     /// 空输入直接返回空结果。
+    ///
+    /// # Errors
+    ///
+    /// 当任一 key 非法、连接池已关闭、超时或网络/服务端异常时返回 [`OssError`]。
     #[tracing::instrument(skip(self, keys))]
     pub async fn delete_objects(&self, keys: &[&str]) -> OssResult<DeleteObjectsResult> {
         let mut normalized = Vec::with_capacity(keys.len());
@@ -270,16 +286,28 @@ impl OssPool {
                     merged.errors.extend(page.errors);
                 }
                 Err(error) => {
-                    self.record(&self.inner.deletes_ok, &self.inner.deletes_err, false);
+                    Self::record(
+                        &self.inner.deletes_ok,
+                        &self.inner.deletes_err,
+                        &Err::<(), _>(&error),
+                    );
                     return Err(error);
                 }
             }
         }
-        self.record(&self.inner.deletes_ok, &self.inner.deletes_err, true);
+        Self::record(
+            &self.inner.deletes_ok,
+            &self.inner.deletes_err,
+            &Ok::<_, ()>(()),
+        );
         Ok(merged)
     }
 
     /// 取对象元数据（HEAD，含重试）。
+    ///
+    /// # Errors
+    ///
+    /// 当连接池已关闭、key 非法、对象不存在、超时或网络/服务端异常时返回 [`OssError`]。
     #[tracing::instrument(skip(self, key))]
     pub async fn head(&self, key: impl Into<String>) -> OssResult<ObjectMeta> {
         let key = normalize_key(&key.into())?;
@@ -304,6 +332,10 @@ impl OssPool {
     /// - `opts.metadata` 当前不支持（自定义 `x-oss-meta-*` 头需要参与 V1 签名），
     ///   传入非空值会返回 [`OssError::Unsupported`]，不会静默忽略；
     /// - 分片失败会尝试 `AbortMultipartUpload`。
+    ///
+    /// # Errors
+    ///
+    /// 当 key/分片参数非法、传入不支持的自定义 metadata、对象大小/分片数超限、流读取错误、超时或服务端拒绝时返回 [`OssError`]。
     #[tracing::instrument(skip(self, key, stream))]
     pub async fn put_stream(
         &self,
@@ -335,7 +367,8 @@ impl OssPool {
             .content_type
             .as_deref()
             .unwrap_or("application/octet-stream");
-        let max_object_bytes = self.inner.config.max_object_bytes as u64;
+        let max_object_bytes =
+            u64::try_from(self.inner.config.max_object_bytes).unwrap_or(u64::MAX);
         let request_timeout = self.inner.config.request_timeout;
 
         let mut stream = stream;
@@ -361,7 +394,8 @@ impl OssPool {
                 }
                 match time::timeout(request_timeout, stream.next()).await {
                     Ok(Some(Ok(chunk))) => {
-                        total = total.saturating_add(chunk.len() as u64);
+                        total =
+                            total.saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
                         if total > max_object_bytes {
                             fail!(OssError::Config(format!(
                                 "stream 对象大小超过上限 {max_object_bytes}"
@@ -388,8 +422,9 @@ impl OssPool {
             } else {
                 pending.split_to(part_size).freeze()
             };
+            let max_parts = u32::try_from(MAX_MULTIPART_PARTS).unwrap_or(u32::MAX);
             let part_number = match u32::try_from(uploaded.len() + 1) {
-                Ok(number) if number <= MAX_MULTIPART_PARTS as u32 => number,
+                Ok(number) if number <= max_parts => number,
                 _ => fail!(OssError::Config(format!(
                     "multipart 分片数超过上限 {MAX_MULTIPART_PARTS}"
                 ))),
@@ -458,6 +493,10 @@ impl OssPool {
     ///
     /// 流会在累计字节数超过 `max_object_bytes` 时以 [`OssError::Config`] 终止，
     /// 避免无界下游把内存吃满。
+    ///
+    /// # Errors
+    ///
+    /// 当连接池已关闭、key 或条件请求头非法、超时或服务端返回非 2xx/304 状态码时返回 [`OssError`]。
     #[tracing::instrument(skip(self, key))]
     pub async fn get_stream(
         &self,
@@ -560,7 +599,7 @@ impl OssPool {
         }
         match time::timeout(
             self.inner.config.acquire_timeout,
-            self.inner.permits.clone().acquire_owned(),
+            Arc::clone(&self.inner.permits).acquire_owned(),
         )
         .await
         {
@@ -604,8 +643,8 @@ impl OssPool {
         Ok(())
     }
 
-    fn record(&self, ok: &AtomicU64, err: &AtomicU64, succeeded: bool) {
-        if succeeded {
+    fn record<T, E>(ok: &AtomicU64, err: &AtomicU64, result: &Result<T, E>) {
+        if result.is_ok() {
             ok.fetch_add(1, Ordering::Relaxed);
         } else {
             err.fetch_add(1, Ordering::Relaxed);
@@ -654,28 +693,25 @@ impl Drop for StreamAbortGuard {
         let pool = self.pool.clone();
         let key = self.key.clone();
         let upload_id = self.upload_id.clone();
-        match tokio::runtime::Handle::try_current() {
-            Ok(handle) => {
-                handle.spawn(async move {
-                    if let Err(abort_err) = pool.abort_stream_upload(&key, &upload_id).await {
-                        pool.push_orphan_audit(&key, &upload_id);
-                        tracing::error!(
-                            key = %key,
-                            upload_id = %upload_id,
-                            error = %abort_err,
-                            "put_stream abort 失败，OSS 可能残留未完成的分片上传（会产生存储费用）"
-                        );
-                    }
-                });
-            }
-            Err(_) => {
-                pool.push_orphan_audit(&key, &upload_id);
-                tracing::error!(
-                    key = %key,
-                    upload_id = %upload_id,
-                    "put_stream 补偿时无 runtime 可用，已登记 orphan 审计"
-                );
-            }
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                if let Err(abort_err) = pool.abort_stream_upload(&key, &upload_id).await {
+                    pool.push_orphan_audit(&key, &upload_id);
+                    tracing::error!(
+                        key = %key,
+                        upload_id = %upload_id,
+                        error = %abort_err,
+                        "put_stream abort 失败，OSS 可能残留未完成的分片上传（会产生存储费用）"
+                    );
+                }
+            });
+        } else {
+            pool.push_orphan_audit(&key, &upload_id);
+            tracing::error!(
+                key = %key,
+                upload_id = %upload_id,
+                "put_stream 补偿时无 runtime 可用，已登记 orphan 审计"
+            );
         }
     }
 }
@@ -938,7 +974,7 @@ mod tests {
             .expect("结构化结果");
         assert!(!health.ready);
         assert!(!health.bucket_accessible);
-        assert!(!health.detail.is_empty());
+        assert_ne!(health.detail, "");
         assert!(pool.ping().await.is_err(), "不可达 endpoint 必须返回 Err");
     }
 }

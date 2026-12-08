@@ -35,7 +35,7 @@ const DEFAULT_DURATION_SECONDS: u32 = 3_600;
 const DEFAULT_ENDPOINT: &str = "https://sts.aliyuncs.com";
 /// 默认会话名。
 const DEFAULT_SESSION_NAME: &str = "objectx-session";
-/// 默认提前刷新窗口：剩余有效期低于该值时重新调用 AssumeRole。
+/// 默认提前刷新窗口：剩余有效期低于该值时重新调用 `AssumeRole`。
 const DEFAULT_REFRESH_SKEW: Duration = Duration::from_secs(300);
 /// STS 请求超时默认值。
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -79,6 +79,10 @@ impl StsConfig {
     }
 
     /// 校验配置；`role_arn` 必填且形如 `acs:ram::` 前缀。
+    ///
+    /// # Errors
+    ///
+    /// 当 endpoint 非 HTTPS、`role_arn`/会话名/有效期或超时配置非法时返回 [`OssError::Config`]。
     pub fn validate(&self) -> OssResult<()> {
         if self.endpoint.trim().is_empty() {
             return Err(OssError::Config("sts endpoint 为空".into()));
@@ -118,6 +122,10 @@ pub const ENV_STS_DURATION_SECONDS: &str = "FOUNDATIONX_OBJECTX_OSS_STS_DURATION
 /// 从 `FOUNDATIONX_OBJECTX_OSS_STS_*` 环境变量加载 [`StsConfig`]。
 ///
 /// `FOUNDATIONX_OBJECTX_OSS_STS_ROLE_ARN` 必填；其余项缺省时使用 [`StsConfig::default`]。
+///
+/// # Errors
+///
+/// 当 `ENV_STS_ROLE_ARN` 缺失、数值型环境变量解析失败或配置校验不通过时返回 [`OssError::Config`]。
 pub fn sts_config_from_env() -> OssResult<StsConfig> {
     let mut config = StsConfig::default();
     if let Ok(value) = std::env::var(ENV_STS_ENDPOINT) {
@@ -177,9 +185,22 @@ pub struct StsCredentialProvider {
     inner: Arc<StsInner>,
 }
 
+impl std::fmt::Debug for StsCredentialProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StsCredentialProvider")
+            .field("config", &self.inner.config)
+            .field("base_credentials", &self.inner.base_credentials)
+            .finish_non_exhaustive()
+    }
+}
+
 impl StsCredentialProvider {
     /// 按 [`StsConfig`] 与基线凭据构造；`base_credentials` 不能带
-    /// `security_token`（STS AssumeRole 只接受长期 AK/SK 签名）。
+    /// `security_token`（STS `AssumeRole` 只接受长期 AK/SK 签名）。
+    ///
+    /// # Errors
+    ///
+    /// 当 `config` 非法、`base_credentials` 带有 `security_token` 或 HTTP 客户端构建失败时返回 [`OssError`]。
     pub fn new(config: StsConfig, base_credentials: OssCredentials) -> OssResult<Self> {
         config.validate()?;
         if base_credentials.security_token.is_some() {
@@ -210,7 +231,7 @@ impl StsCredentialProvider {
 
     /// 调用 STS `AssumeRole` 并解析临时凭据（不缓存）。
     async fn assume_role_once(&self) -> OssResult<CachedCredentials> {
-        let params = build_assume_role_params(&self.inner.config, &self.inner.base_credentials)?;
+        let params = build_assume_role_params(&self.inner.config, &self.inner.base_credentials);
         let url = format!(
             "{}?{}",
             self.inner.config.endpoint.trim_end_matches('/'),
@@ -264,11 +285,8 @@ impl CredentialProvider for StsCredentialProvider {
     }
 }
 
-/// 组装已签名的 AssumeRole query string（含 `Signature`）。
-pub(crate) fn build_assume_role_params(
-    config: &StsConfig,
-    base: &OssCredentials,
-) -> OssResult<String> {
+/// 组装已签名的 `AssumeRole` query string（含 `Signature`）。
+pub(crate) fn build_assume_role_params(config: &StsConfig, base: &OssCredentials) -> String {
     let timestamp = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
     let nonce = next_nonce();
     let mut pairs: Vec<(String, String)> = vec![
@@ -300,18 +318,21 @@ pub(crate) fn build_assume_role_params(
     );
     let signature_b64 = base64::engine::general_purpose::STANDARD.encode(signature);
     let signature_encoded = rpc_encode(&signature_b64);
-    Ok(format!("{canonical_query}&Signature={signature_encoded}"))
+    format!("{canonical_query}&Signature={signature_encoded}")
 }
 
 /// 阿里云 RPC 百分号编码：除 `A-Z a-z 0-9 - _ . ~` 外全部 `%XX`（大写十六进制）。
 fn rpc_encode(value: &str) -> String {
+    use std::fmt::Write as _;
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         match byte {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(byte as char);
+                out.push(char::from(byte));
             }
-            _ => out.push_str(&format!("%{byte:02X}")),
+            _ => {
+                let _ = write!(out, "%{byte:02X}");
+            }
         }
     }
     out
@@ -322,13 +343,12 @@ fn next_nonce() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_nanos());
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
     format!("{nanos}-{seq}-{}", std::process::id())
 }
 
-/// 解析 AssumeRole XML 响应为缓存凭据。
+/// 解析 `AssumeRole` XML 响应为缓存凭据。
 fn parse_assume_role_response(xml: &str) -> OssResult<CachedCredentials> {
     // STS 错误响应：<Error><Code>..</Code><Message>..</Message></Error>
     if let Some(code) = xml_find(xml, "<Code>", "</Code>") {
@@ -404,7 +424,7 @@ mod tests {
     #[test]
     fn assume_role_params_are_sorted_and_signed() {
         let config = StsConfig::default().role_arn("acs:ram::1:role/r");
-        let params = build_assume_role_params(&config, &base()).expect("params");
+        let params = build_assume_role_params(&config, &base());
         assert!(params.contains("Action=AssumeRole"));
         assert!(params.contains("Version=2015-04-01"));
         assert!(params.contains("SignatureMethod=HMAC-SHA1"));

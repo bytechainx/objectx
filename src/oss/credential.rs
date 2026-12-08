@@ -15,9 +15,9 @@ use crate::oss::error::OssResult;
 /// 只暴露 `access_key_id` 与 token 是否存在。
 #[derive(Clone)]
 pub struct OssCredentials {
-    /// AccessKeyId。
+    /// `AccessKeyId`。
     pub access_key_id: String,
-    /// AccessKeySecret（敏感）。
+    /// `AccessKeySecret`（敏感）。
     pub access_key_secret: String,
     /// STS 临时安全令牌。
     pub security_token: Option<String>,

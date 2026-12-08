@@ -2,7 +2,12 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
+)]
+#![expect(
+    clippy::missing_assert_message,
+    reason = "E2E 分阶段测试辅助函数中的断言由阶段上下文提供语义"
 )]
 //! E2E（ossx）：离线走公开面 fail-closed 串；真连走 `#[ignore]` 对象往返。
 //!
@@ -295,11 +300,11 @@ mod cover {
         LOG.lock().expect("覆盖登记表锁")
     }
 
-    pub fn reset() {
+    pub(super) fn reset() {
         *log() = Some(BTreeSet::new());
     }
 
-    pub fn hit(kind: &'static str, id: &'static str) {
+    pub(super) fn hit(kind: &'static str, id: &'static str) {
         assert!(
             E2E_MANIFEST.iter().any(|(k, i)| *k == kind && *i == id),
             "登记了清单外的公开条目：{kind} {id}"
@@ -307,7 +312,7 @@ mod cover {
         log().as_mut().expect("先 reset").insert((kind, id));
     }
 
-    pub fn executed() -> BTreeSet<(&'static str, &'static str)> {
+    pub(super) fn executed() -> BTreeSet<(&'static str, &'static str)> {
         log().as_ref().expect("先 reset").clone()
     }
 }
@@ -517,7 +522,9 @@ max_in_flight = 2
 request_timeout_ms = 2000
 operation_deadline_ms = 4000
 "#;
-    let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let guard = ENV_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     clear_oss_env();
     std::env::set_var(ENV_ACCESS_KEY_ID, "toml-id");
     std::env::set_var(ENV_ACCESS_KEY_SECRET, "toml-secret");
@@ -530,7 +537,7 @@ operation_deadline_ms = 4000
     clear_oss_env();
     assert!(OssConfig::from_env().is_err());
     hit("fn", "OssConfig::from_env");
-    drop(_guard);
+    drop(guard);
 
     hit("type", "OssClient");
     let client = OssClient::new(config.clone()).expect("new 不联网");
@@ -617,6 +624,10 @@ operation_deadline_ms = 4000
 
 /// 扩展离线面：配置读写、重试配置、凭据提供者、类型访问器、以及数据面在
 /// 不可达端点下的 fail-closed 路径（全部真实调用，供 llvm-cov 计数）。
+#[expect(
+    clippy::too_many_lines,
+    reason = "离线 E2E 按公开面清单顺序覆盖全部公开 API，集中编排便于与清单核对"
+)]
 async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &OssPool) {
     hit("type", "OssConfigBuilder");
     hit("field", "OssConfig::endpoint");
@@ -844,7 +855,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         assert!(!audits.is_empty(), "abort 失败后必须登记 orphan 审计");
         for audit in &audits {
             assert_eq!(audit.key(), "orphan-key");
-            assert!(!audit.upload_id().is_empty());
+            assert_ne!(audit.upload_id(), "");
         }
         hit("fn", "MultipartOrphanAudit::key");
         hit("fn", "MultipartOrphanAudit::upload_id");
@@ -899,7 +910,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("type", "OssResult");
     let _: Option<objectx::oss::ByteStream> = None;
     let _: Option<objectx::oss::OssResult<()>> = None;
-    fn _assert_provider<T: CredentialProvider>() {}
+    let _: Option<&dyn CredentialProvider> = None;
     let _ = (
         byte_stream_from_bytes(Bytes::from_static(b"x")),
         default_retry_config(),
@@ -934,7 +945,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("fn", "OssClient::multipart_orphan_audits");
     hit("fn", "OssClient::orphan_audit_overflow_count");
     let _ = client.retry_config();
-    assert!(!client.config().bucket.is_empty());
+    assert_ne!(client.config().bucket, "");
     let _ = client.multipart_orphan_audits();
     let _ = client.orphan_audit_overflow_count();
     hit("fn", "OssClient::new_with_retry");
@@ -950,7 +961,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("fn", "OssPool::config");
     hit("fn", "OssPool::retry_config");
     hit("fn", "OssPool::provider_name");
-    assert!(!pool.config().bucket.is_empty());
+    assert_ne!(pool.config().bucket, "");
     let _ = pool.retry_config();
     assert_eq!(pool.provider_name(), "static");
     hit("fn", "OssPool::new_with_retry");
@@ -1041,12 +1052,14 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         client.delete_objects(&["../escape"]).await,
         Err(OssError::Config(_))
     ));
-    assert!(client
-        .delete_objects(&[])
-        .await
-        .expect("空批量删除")
-        .deleted
-        .is_empty());
+    assert_eq!(
+        client
+            .delete_objects(&[])
+            .await
+            .expect("空批量删除")
+            .deleted,
+        Vec::<String>::new()
+    );
 
     hit("fn", "OssPool::put_object");
     let _ = pool.put_object("k", Bytes::from_static(b"x")).await;
@@ -1099,7 +1112,9 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     .expect("带 token 的 presign 必须成功");
 
     {
-        let _guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let values = [
             (
                 "ENV_STS_ENDPOINT",
@@ -1272,12 +1287,11 @@ fn bind_same_port(addrs: &[SocketAddr]) -> (Vec<TcpListener>, u16) {
         for addr in addrs.iter().skip(1) {
             let mut with_port = *addr;
             with_port.set_port(port);
-            match TcpListener::bind(with_port) {
-                Ok(extra) => listeners.push(extra),
-                Err(_) => {
-                    complete = false;
-                    break;
-                }
+            if let Ok(extra) = TcpListener::bind(with_port) {
+                listeners.push(extra);
+            } else {
+                complete = false;
+                break;
             }
         }
         if complete {

@@ -106,6 +106,10 @@ impl S3Client {
     ///
     /// 单次请求失败（整个 chunk）返回 `Err`；chunk 内逐键失败保留在
     /// [`DeleteObjectsResult::errors`] 中。空输入直接返回空结果。
+    ///
+    /// # Errors
+    ///
+    /// 当整批请求超时、XML 响应解析失败或网络/服务端异常时返回 [`S3Error`]。
     pub async fn delete_objects(&self, keys: &[ObjectKey]) -> S3Result<DeleteObjectsResult> {
         let mut merged = DeleteObjectsResult::default();
         for chunk in keys.chunks(MAX_DELETE_OBJECTS) {
@@ -129,8 +133,8 @@ impl S3Client {
                 .await
                 .map_err(|error| map_transport_error(&error))?;
             let text = String::from_utf8_lossy(&text);
-            let parsed =
-                xml::parse_delete_objects(&text).map_err(|error| with_body_prefix(error, &text))?;
+            let parsed = xml::parse_delete_objects(&text)
+                .map_err(|error| with_body_prefix(&error, &text))?;
             merged.deleted.extend(parsed.deleted);
             merged.errors.extend(parsed.errors);
         }

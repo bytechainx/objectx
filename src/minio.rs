@@ -1,8 +1,8 @@
-//! # objectx::minio — MinIO 后端
+//! # `objectx::minio` — `MinIO` 后端
 //!
-//! MinIO 以显式第三后端身份接入：协议层复用 [`crate::s3`] 的 SigV4 实现，
-//! 本模块只负责 MinIO 语义的默认值与 `FOUNDATIONX_OBJECTX_MINIO_*` 环境变量。
-//! 默认强制 path-style 寻址（`{endpoint}/{bucket}/{key}`），这是 MinIO 与
+//! `MinIO` 以显式第三后端身份接入：协议层复用 [`crate::s3`] 的 `SigV4` 实现，
+//! 本模块只负责 `MinIO` 语义的默认值与 `FOUNDATIONX_OBJECTX_MINIO_*` 环境变量。
+//! 默认强制 path-style 寻址（`{endpoint}/{bucket}/{key}`），这是 `MinIO` 与
 //! virtual-hosted 风格网关的通行做法；如需 virtual-hosted 可显式关闭。
 
 use std::time::Duration;
@@ -14,9 +14,9 @@ use crate::s3::{
     ObjectMeta, S3Client, S3Config, S3ConfigBuilder, S3Error, S3Health, S3Result, UploadOptions,
 };
 
-/// MinIO 默认 endpoint（本机开发实例）。
+/// `MinIO` 默认 endpoint（本机开发实例）。
 pub const DEFAULT_ENDPOINT: &str = "http://localhost:9000";
-/// MinIO 默认 region；SigV4 签名串中 region 段，对 MinIO 一般任意合法值均可。
+/// `MinIO` 默认 region；`SigV4` 签名串中 region 段，对 `MinIO` 一般任意合法值均可。
 pub const DEFAULT_REGION: &str = "us-east-1";
 
 /// `FOUNDATIONX_OBJECTX_MINIO_` 前缀下的环境变量名。
@@ -119,7 +119,7 @@ impl Default for MinioTomlConfig {
     }
 }
 
-/// MinIO 后端配置：字段语义与 [`S3Config`] 一致，默认值面向 MinIO。
+/// `MinIO` 后端配置：字段语义与 [`S3Config`] 一致，默认值面向 `MinIO`。
 ///
 /// 构造途径：[`MinioConfig::builder`]（链式）、[`MinioConfig::from_env`]
 /// （`FOUNDATIONX_OBJECTX_MINIO_*`）、[`MinioConfig::from_toml`]（不含 secret）。
@@ -154,7 +154,7 @@ impl MinioConfig {
 
     /// 从 `FOUNDATIONX_OBJECTX_MINIO_*` 环境变量加载；未设置的字段沿用 builder 默认。
     ///
-    /// # 错误
+    /// # Errors
     ///
     /// 必填凭据缺失、布尔或数值型环境变量非法时返回 [`S3Error::Config`]。
     pub fn from_env() -> S3Result<Self> {
@@ -204,12 +204,12 @@ impl MinioConfig {
         builder.build()
     }
 
-    /// 从 TOML 文本解析并校验非凭据字段（语义同 [`S3Config::from_toml`]，缺省沿用 MinIO 默认）。
+    /// 从 TOML 文本解析并校验非凭据字段（语义同 [`S3Config::from_toml`]，缺省沿用 `MinIO` 默认）。
     ///
     /// TOML 中不允许出现 `access_key_secret` 或 `session_token`（将被拒绝）；
     /// 凭据需后续经 [`MinioConfigBuilder`] 或环境变量补齐再调用 [`MinioConfig::validate`]。
     ///
-    /// # 错误
+    /// # Errors
     ///
     /// TOML 语法非法、包含未知/凭据字段或配置校验失败时返回 [`S3Error::Config`]。
     pub fn from_toml(text: &str) -> S3Result<Self> {
@@ -249,7 +249,7 @@ impl MinioConfig {
 
     /// 校验底层 [`S3Config`]；与 [`S3Config::validate`] 语义一致。
     ///
-    /// # 错误
+    /// # Errors
     ///
     /// 字段非法时返回 [`S3Error::Config`]。
     pub fn validate(&self) -> S3Result<()> {
@@ -268,7 +268,7 @@ impl<'de> serde::Deserialize<'de> for MinioConfig {
     }
 }
 
-/// MinIO 配置链式构造器。
+/// `MinIO` 配置链式构造器。
 #[derive(Debug, Clone)]
 pub struct MinioConfigBuilder {
     endpoint: Option<String>,
@@ -332,6 +332,10 @@ impl MinioConfigBuilder {
 
     /// 是否强制 path-style；默认 `true`。
     #[must_use]
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "对外公开的 Builder 配置方法，保持现有 bool 开关 API 兼容"
+    )]
     pub fn force_path_style(mut self, force_path_style: bool) -> Self {
         self.force_path_style = force_path_style;
         self
@@ -339,6 +343,10 @@ impl MinioConfigBuilder {
 
     /// 是否允许明文 HTTP endpoint 上使用 `UNSIGNED-PAYLOAD`。
     #[must_use]
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "对外公开的 Builder 配置方法，保持现有 bool 开关 API 兼容"
+    )]
     pub fn allow_unsigned_payload_over_http(mut self, allow: bool) -> Self {
         self.allow_unsigned_payload_over_http = Some(allow);
         self
@@ -388,7 +396,7 @@ impl MinioConfigBuilder {
 
     /// 构建 [`MinioConfig`]；字段校验与上界收敛委托 [`S3Config::validate`]。
     ///
-    /// # 错误
+    /// # Errors
     ///
     /// 任何字段非法时返回 [`S3Error::Config`]。
     pub fn build(self) -> S3Result<MinioConfig> {
@@ -437,9 +445,9 @@ impl MinioConfigBuilder {
     }
 }
 
-/// MinIO 客户端：数据面对 [`S3Client`] 的显式后端门面。
+/// `MinIO` 客户端：数据面对 [`S3Client`] 的显式后端门面。
 ///
-/// 所有方法签名与 [`S3Client`] 一致；本类型只标识「该连接面向 MinIO」，
+/// 所有方法签名与 [`S3Client`] 一致；本类型只标识「该连接面向 `MinIO`」，
 /// 便于调用方在三后端中显式选择，协议实现不复制第二份。
 #[derive(Debug, Clone)]
 pub struct MinioClient {
@@ -449,7 +457,7 @@ pub struct MinioClient {
 impl MinioClient {
     /// 同步构造：仅做配置校验与 HTTP 客户端构造，**不发起网络请求**。
     ///
-    /// # 错误
+    /// # Errors
     ///
     /// 配置非法时返回 [`S3Error::Config`]。
     pub fn new(config: MinioConfig) -> S3Result<Self> {
@@ -460,16 +468,16 @@ impl MinioClient {
 
     /// 异步构造入口（不发起网络请求；连通性用 [`MinioClient::ping`] 显式确认）。
     ///
-    /// # 错误
+    /// # Errors
     ///
     /// 配置非法时返回 [`S3Error::Config`]。
     pub async fn connect(config: MinioConfig) -> S3Result<Self> {
-        Self::new(config)
+        std::future::ready(Self::new(config)).await
     }
 
     /// 从 `FOUNDATIONX_OBJECTX_MINIO_*` 环境变量构造。
     ///
-    /// # 错误
+    /// # Errors
     ///
     /// 必填凭据缺失或配置非法时返回 [`S3Error::Config`]。
     pub async fn connect_from_env() -> S3Result<Self> {
@@ -490,7 +498,7 @@ impl MinioClient {
 
     /// 连通性探测：`HEAD /{bucket}`。语义同 [`S3Client::ping`]。
     ///
-    /// # 错误
+    /// # Errors
     ///
     /// 端点不可达或返回非权限类错误状态码时返回 [`S3Error`]。
     pub async fn ping(&self) -> S3Result<()> {
@@ -498,6 +506,10 @@ impl MinioClient {
     }
 
     /// 健康检查。语义同 [`S3Client::health_check`]。
+    ///
+    /// # Errors
+    ///
+    /// 探活请求失败或底层传输异常时返回 [`S3Error`]。
     pub async fn health_check(&self) -> S3Result<S3Health> {
         self.inner.health_check().await
     }
@@ -507,6 +519,10 @@ impl MinioClient {
     /// - `2xx` -> `Ok(true)`；
     /// - `404` -> `Ok(false)`；
     /// - `401` / `403` 及其他错误状态码或传输失败 -> `Err`。
+    ///
+    /// # Errors
+    ///
+    /// 鉴权失败、非 404 错误状态码或传输异常时返回 [`S3Error`]。
     pub async fn bucket_exists(&self) -> S3Result<bool> {
         self.inner.bucket_exists().await
     }
@@ -514,6 +530,10 @@ impl MinioClient {
     /// 创建目标存储桶（`PUT /{bucket}`）。语义同 [`S3Client::create_bucket`]。
     ///
     /// 桶已存在时原样返回服务端 `409` [`S3Error::Backend`]；幂等建桶请使用 [`Self::ensure_bucket`]。
+    ///
+    /// # Errors
+    ///
+    /// 鉴权失败、存储桶冲突（`409`）、服务端返回非 2xx 或网络/超时异常时返回 [`S3Error`]。
     pub async fn create_bucket(&self) -> S3Result<()> {
         self.inner.create_bucket().await
     }
@@ -523,11 +543,19 @@ impl MinioClient {
     /// - `2xx` -> `Ok(true)`（本次新创建）；
     /// - `409 BucketAlreadyOwnedByYou` 或 `409 BucketAlreadyExists` 且 `HEAD /{bucket}` 为 `2xx` -> `Ok(false)`；
     /// - `409 BucketAlreadyExists` 且 `HEAD /{bucket}` 返回 `401` / `403` -> fail-closed 返回原始 `409` [`S3Error::Backend`]。
+    ///
+    /// # Errors
+    ///
+    /// 鉴权失败、存储桶被他人占用（`409`）、服务端返回非 2xx 或网络/超时异常时返回 [`S3Error`]。
     pub async fn ensure_bucket(&self) -> S3Result<bool> {
         self.inner.ensure_bucket().await
     }
 
     /// 上传内存对象。语义同 [`S3Client::put_object`]。
+    ///
+    /// # Errors
+    ///
+    /// 网络错误、超时、鉴权失败或服务端返回非 2xx 时返回 [`S3Error`]。
     pub async fn put_object(
         &self,
         key: &ObjectKey,
@@ -538,6 +566,10 @@ impl MinioClient {
     }
 
     /// 流式上传。语义同 [`S3Client::put_object_stream`]。
+    ///
+    /// # Errors
+    ///
+    /// 协议配置不支持、网络错误、超时或服务端拒绝时返回 [`S3Error`]。
     pub async fn put_object_stream(
         &self,
         key: &ObjectKey,
@@ -551,6 +583,10 @@ impl MinioClient {
     }
 
     /// 下载对象。语义同 [`S3Client::get_object`]。
+    ///
+    /// # Errors
+    ///
+    /// 对象不存在、鉴权失败、超时或网络错误时返回 [`S3Error`]。
     pub async fn get_object(
         &self,
         key: &ObjectKey,
@@ -560,21 +596,37 @@ impl MinioClient {
     }
 
     /// 下载并读完全部字节。语义同 [`S3Client::get_object_bytes`]。
+    ///
+    /// # Errors
+    ///
+    /// 对象不存在、鉴权失败、流读取中断或超时时返回 [`S3Error`]。
     pub async fn get_object_bytes(&self, key: &ObjectKey) -> S3Result<Bytes> {
         self.inner.get_object_bytes(key).await
     }
 
     /// 删除对象。语义同 [`S3Client::delete_object`]。
+    ///
+    /// # Errors
+    ///
+    /// 鉴权失败、超时或网络/服务端异常时返回 [`S3Error`]。
     pub async fn delete_object(&self, key: &ObjectKey) -> S3Result<()> {
         self.inner.delete_object(key).await
     }
 
     /// 对象元数据。语义同 [`S3Client::head_object`]。
+    ///
+    /// # Errors
+    ///
+    /// 对象不存在、鉴权失败、超时或网络异常时返回 [`S3Error`]。
     pub async fn head_object(&self, key: &ObjectKey) -> S3Result<ObjectMeta> {
         self.inner.head_object(key).await
     }
 
     /// 分页列举。语义同 [`S3Client::list_objects_v2`]。
+    ///
+    /// # Errors
+    ///
+    /// 鉴权失败、XML 响应解析失败、超时或网络异常时返回 [`S3Error`]。
     pub async fn list_objects_v2(
         &self,
         prefix: Option<&str>,
@@ -605,6 +657,10 @@ impl MinioClient {
     }
 
     /// 批量删除。语义同 [`S3Client::delete_objects`]。
+    ///
+    /// # Errors
+    ///
+    /// 单批键数量超限、XML 响应解析失败或网络/服务端异常时返回 [`S3Error`]。
     pub async fn delete_objects(&self, keys: &[ObjectKey]) -> S3Result<DeleteObjectsResult> {
         self.inner.delete_objects(keys).await
     }
@@ -757,24 +813,24 @@ mod public_api_surface {
         let _: &S3Client = client.s3_client();
         let _ = cfg.into_s3_config();
 
-        let _connect_fn = MinioClient::connect;
-        let _connect_env_fn = MinioClient::connect_from_env;
-        let _from_env_fn = MinioConfig::from_env;
-        let _from_toml_fn = MinioConfig::from_toml;
-        let _ping_fn = MinioClient::ping;
-        let _bucket_exists_fn = MinioClient::bucket_exists;
-        let _create_bucket_fn = MinioClient::create_bucket;
-        let _ensure_bucket_fn = MinioClient::ensure_bucket;
-        let _health_fn = MinioClient::health_check;
-        let _put_fn = MinioClient::put_object;
-        let _put_stream_fn = MinioClient::put_object_stream;
-        let _get_fn = MinioClient::get_object;
-        let _get_bytes_fn = MinioClient::get_object_bytes;
-        let _del_fn = MinioClient::delete_object;
-        let _head_fn = MinioClient::head_object;
-        let _list_fn = MinioClient::list_objects_v2;
-        let _puts_fn = MinioClient::put_objects;
-        let _gets_fn = MinioClient::get_objects;
-        let _dels_fn = MinioClient::delete_objects;
+        let _ = MinioClient::connect;
+        let _ = MinioClient::connect_from_env;
+        let _ = MinioConfig::from_env;
+        let _ = MinioConfig::from_toml;
+        let _ = MinioClient::ping;
+        let _ = MinioClient::bucket_exists;
+        let _ = MinioClient::create_bucket;
+        let _ = MinioClient::ensure_bucket;
+        let _ = MinioClient::health_check;
+        let _ = MinioClient::put_object;
+        let _ = MinioClient::put_object_stream;
+        let _ = MinioClient::get_object;
+        let _ = MinioClient::get_object_bytes;
+        let _ = MinioClient::delete_object;
+        let _ = MinioClient::head_object;
+        let _ = MinioClient::list_objects_v2;
+        let _ = MinioClient::put_objects;
+        let _ = MinioClient::get_objects;
+        let _ = MinioClient::delete_objects;
     }
 }

@@ -1,4 +1,4 @@
-//! 预签名 URL（query-string 方式 SigV4）。
+//! 预签名 URL（query-string 方式 `SigV4`）。
 //!
 //! 生成的 URL 携带 `X-Amz-Algorithm`、`X-Amz-Credential`、`X-Amz-Date`、
 //! `X-Amz-Expires`、`X-Amz-SignedHeaders`、`X-Amz-Signature`（存在 session token
@@ -80,6 +80,10 @@ impl PresignOptions {
 /// 仅做一项策略检查：endpoint 为明文 HTTP 且未显式放行时返回
 /// [`S3Error::Config`]（原因见 [`presign_url`]）。其余配置项**不**校验——bucket
 /// 与凭据等必填项请先用 [`S3Config::validate`] 确认，否则生成的 URL 只会被服务端拒绝。
+///
+/// # Errors
+///
+/// 当 endpoint 为明文 HTTP 且未显式放行 `UNSIGNED-PAYLOAD` 时返回 [`S3Error::Config`]。
 pub fn presign_get(config: &S3Config, key: &ObjectKey, expires_in_secs: u64) -> S3Result<String> {
     presign_url(config, key, &PresignOptions::get(expires_in_secs))
 }
@@ -87,6 +91,10 @@ pub fn presign_get(config: &S3Config, key: &ObjectKey, expires_in_secs: u64) -> 
 /// 生成 `PUT` 预签名 URL（有效期上限 7 天）。
 ///
 /// 同 [`presign_get`]：只做明文 HTTP 策略检查，其余配置项不校验。
+///
+/// # Errors
+///
+/// 当 endpoint 为明文 HTTP 且未显式放行 `UNSIGNED-PAYLOAD` 时返回 [`S3Error::Config`]。
 pub fn presign_put(config: &S3Config, key: &ObjectKey, expires_in_secs: u64) -> S3Result<String> {
     presign_url(config, key, &PresignOptions::put(expires_in_secs))
 }
@@ -95,6 +103,10 @@ pub fn presign_put(config: &S3Config, key: &ObjectKey, expires_in_secs: u64) -> 
 ///
 /// 预签名 URL 恒定使用 [`UNSIGNED_PAYLOAD`](crate::s3::UNSIGNED_PAYLOAD)，因此 endpoint
 /// 为明文 HTTP 时返回 [`S3Error::Config`]（经内部 `ensure_presign_allowed` 校验）。
+///
+/// # Errors
+///
+/// 当 endpoint 为明文 HTTP 且未显式放行 `UNSIGNED-PAYLOAD` 时返回 [`S3Error::Config`]。
 pub fn presign_url(
     config: &S3Config,
     key: &ObjectKey,
@@ -307,7 +319,7 @@ mod tests {
 
     /// 固定时钟下的完整向量：`GET` + `X-Amz-*` 查询串 + `UNSIGNED-PAYLOAD`。
     ///
-    /// 期望值由独立实现（Python `hashlib`/`hmac`，与本 crate 的 SigV4 实现同源规则）
+    /// 期望值由独立实现（Python `hashlib`/`hmac`，与本 crate 的 `SigV4` 实现同源规则）
     /// 复算后固定下来，用于锁定查询串排序、编码与签名链路。
     #[test]
     fn presign_signature_matches_fixed_vector() {
@@ -365,7 +377,7 @@ mod tests {
 
         let virtual_hosted = S3Config {
             force_path_style: false,
-            ..path_style.clone()
+            ..path_style
         };
         let url = presign_get(&virtual_hosted, &key, 60).expect("预签名必须成功");
         assert!(

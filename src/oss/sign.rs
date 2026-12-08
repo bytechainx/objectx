@@ -44,7 +44,7 @@ pub(crate) fn hmac_sha1(key: &[u8], msg: &[u8]) -> Vec<u8> {
     mac.finalize().into_bytes().to_vec()
 }
 
-/// 构造 StringToSign 并 HMAC-SHA1 + Base64。
+/// 构造 `StringToSign` 并 HMAC-SHA1 + Base64。
 ///
 /// ```text
 /// StringToSign =
@@ -96,7 +96,7 @@ pub fn authorization_header(access_key_id: &str, signature: &str) -> String {
     format!("OSS {access_key_id}:{signature}")
 }
 
-/// CanonicalizedResource：`/{bucket}/{object_key}`（object 可为空）。
+/// `CanonicalizedResource`：`/{bucket}/{object_key}`（object 可为空）。
 ///
 /// object key 不应以 `/` 开头；实现按源语义**归一化**掉前导 `/`，
 /// 空 key 得到 `/{bucket}/`（bucket 根请求的签名形态）。
@@ -111,12 +111,12 @@ pub fn canonicalized_resource(bucket: &str, object_key: &str) -> String {
     }
 }
 
-/// 带 OSS 子资源的 CanonicalizedResource。
+/// 带 OSS 子资源的 `CanonicalizedResource`。
 ///
 /// 子资源按字典序排序后以 `?k` / `?k=v` 拼接，符合阿里云 OSS V1 规则。
 /// 典型 multipart 场景：
 /// - initiate：`[("uploads", None)]` → `?uploads`
-/// - upload_part：`[("partNumber", Some("1")), ("uploadId", Some(id))]`
+/// - `upload_part`：`[("partNumber", Some("1")), ("uploadId", Some(id))]`
 /// - complete/abort：`[("uploadId", Some(id))]`
 /// - list 翻页：`[("continuation-token", Some(token))]`（该子资源参与签名）
 ///
@@ -252,7 +252,12 @@ mod tests {
 
     /// 把字节串渲染为小写十六进制（仅测试使用，避免为断言引入额外依赖）。
     fn to_hex(bytes: &[u8]) -> String {
-        bytes.iter().map(|b| format!("{b:02x}")).collect()
+        use std::fmt::Write as _;
+        let mut out = String::with_capacity(bytes.len() * 2);
+        for b in bytes {
+            let _ = write!(out, "{b:02x}");
+        }
+        out
     }
 
     /// RFC 2202 的权威向量，覆盖**密钥长度**的各个分支：短于分组（左补零）、
@@ -336,7 +341,7 @@ mod tests {
         assert_eq!(parts[2], b"ghi");
         assert_eq!(parts[3], b"j");
 
-        assert!(split_parts(b"", 4).is_empty());
+        assert_eq!(split_parts(b"", 4), Vec::<&[u8]>::new());
         assert_eq!(split_parts(data, 0), vec![&data[..]]);
         assert_eq!(split_parts(data, 100), vec![&data[..]]);
         assert_eq!(split_parts(data, 10), vec![&data[..]]);

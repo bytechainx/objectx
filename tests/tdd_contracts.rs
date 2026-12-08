@@ -2,7 +2,12 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
+)]
+#![expect(
+    clippy::doc_markdown,
+    reason = "文件头含机器解析的 TDD-PROBE 映射行，需保持原文不插入反引号"
 )]
 //! TDD 行为契约（特性 002）：objectx 单 crate 三后端（oss / s3 / minio），合并自 oss_tdd_contracts.rs 与 s3_tdd_contracts.rs，minio 探针见 mod minio。
 //!
@@ -159,12 +164,11 @@ mod oss {
             for addr in addrs.iter().skip(1) {
                 let mut with_port = *addr;
                 with_port.set_port(port);
-                match TcpListener::bind(with_port) {
-                    Ok(extra) => listeners.push(extra),
-                    Err(_) => {
-                        complete = false;
-                        break;
-                    }
+                if let Ok(extra) = TcpListener::bind(with_port) {
+                    listeners.push(extra);
+                } else {
+                    complete = false;
+                    break;
                 }
             }
             if complete {
@@ -655,12 +659,14 @@ operation_deadline_ms = 4000
             .await
             .expect_err("任一非法 key 必须整体拒绝");
         assert!(matches!(error, OssError::Config(_)), "{error:?}");
-        assert!(client
-            .delete_objects(&[])
-            .await
-            .expect("空输入不发请求")
-            .deleted
-            .is_empty());
+        assert_eq!(
+            client
+                .delete_objects(&[])
+                .await
+                .expect("空输入不发请求")
+                .deleted,
+            Vec::<String>::new()
+        );
     }
 
     /// `OssClient::put_objects` / `get_objects`：扇出逐项成败，结果顺序与请求一致。
@@ -1199,7 +1205,11 @@ mod s3 {
             .await
             .expect("200 必须视为上传成功");
         assert_eq!(meta.key, "dir/object.txt");
-        assert_eq!(meta.size, body.len() as u64, "元数据必须反映真实字节数");
+        assert_eq!(
+            meta.size,
+            u64::try_from(body.len()).unwrap_or(u64::MAX),
+            "元数据必须反映真实字节数"
+        );
         assert!(meta.etag.is_none(), "响应未带 ETag 时应为 None");
     }
 
@@ -1621,7 +1631,9 @@ mod minio {
     ];
 
     fn env_guard() -> std::sync::MutexGuard<'static, ()> {
-        let guard = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for key in ALL_ENV {
             std::env::remove_var(key);
         }

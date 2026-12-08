@@ -32,6 +32,10 @@ pub struct ObjectKey(String);
 
 impl ObjectKey {
     /// 校验并构造对象 key。
+    ///
+    /// # Errors
+    ///
+    /// 当 key 为空、以 `/` 开头、包含 `..` 或控制字符、或超过字节上限时返回 [`OssError::Config`]。
     pub fn new(key: impl Into<String>) -> OssResult<Self> {
         let trimmed = key.into();
         let trimmed = trimmed.trim();
@@ -127,7 +131,7 @@ pub struct UploadOptions {
     /// 写侧覆盖保护：`true` 时发送 `x-oss-forbid-overwrite: true`，同名对象已存在则
     /// 服务端返回 `409 FileAlreadyExists`。
     ///
-    /// OSS 的 PutObject **不支持** `If-Match`／`If-None-Match` 等条件头（服务端返回
+    /// OSS 的 `PutObject` **不支持** `If-Match`／`If-None-Match` 等条件头（服务端返回
     /// `NotImplemented`），本字段是唯一的写侧覆盖保护；在开启或暂停版本控制的 Bucket 上
     /// 该头同样不生效（官方语义，允许覆盖）。
     pub forbid_overwrite: bool,

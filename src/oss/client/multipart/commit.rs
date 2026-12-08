@@ -12,13 +12,22 @@
 //! 两个 `*_once` 只在本模块内被同组的 `*_with_deadline` 调用，保持私有。
 //! 符号经 `use super::super::*` 取自 `client` 模块。
 
-use super::super::*;
+use super::super::{
+    build_complete_xml, canonicalized_resource_with_subresources, map_network, map_status,
+    normalize_key, object_url, read_limited_body, signed_headers, status_error,
+    validate_complete_parts, validate_upload_id, with_retry_deadline, Duration, Method, OssClient,
+    OssResult, RetryConfig, StatusCode,
+};
 
 impl OssClient {
     // ── 收口：完成与中止 ──────────────────────────────────────────────────
     /// 完成分片上传（含重试）。
     ///
     /// `parts`：`(part_number, etag)`，将按 `part_number` 排序写入 Complete XML。
+    ///
+    /// # Errors
+    ///
+    /// 当 `upload_id` 或分片列表非法、XML 构建失败、超时或服务端拒绝时返回 [`crate::oss::OssError`]。
     pub async fn complete_multipart(
         &self,
         key: &str,
@@ -111,6 +120,10 @@ impl OssClient {
     /// 中止分片上传（含重试；幂等）。
     ///
     /// 成功后会从 orphan 审计队列移除对应记录。
+    ///
+    /// # Errors
+    ///
+    /// 当 `upload_id` 或 key 非法、超时或网络/服务端异常时返回 [`crate::oss::OssError`]。
     pub async fn abort_multipart(&self, key: &str, upload_id: &str) -> OssResult<()> {
         let result = self
             .abort_multipart_with_deadline(key, upload_id, self.inner.config.operation_deadline)

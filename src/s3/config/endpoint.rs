@@ -46,7 +46,7 @@ impl S3Config {
         self.endpoint_parts(Some(key.as_str())).url
     }
 
-    /// SigV4 服务名（S3 固定为 [`S3_SERVICE`]）。
+    /// `SigV4` 服务名（S3 固定为 [`S3_SERVICE`]）。
     #[must_use]
     pub fn service(&self) -> &'static str {
         S3_SERVICE

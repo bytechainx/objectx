@@ -59,6 +59,10 @@ impl Default for PresignOptions {
 /// # Ok(())
 /// # }
 /// ```
+///
+/// # Errors
+///
+/// 当 endpoint 非 HTTPS、缺少 host 或 bucket 为空时返回 [`OssError::Config`]。
 pub fn presign_url(
     endpoint: &str,
     bucket: &str,
@@ -102,7 +106,10 @@ pub fn presign_url(
 /// # Ok(())
 /// # }
 /// ```
-#[allow(clippy::too_many_arguments)]
+///
+/// # Errors
+///
+/// 当 endpoint 非 HTTPS、缺少 host、bucket 为空或 `security_token` 为空串时返回 [`OssError::Config`]。
 pub fn presign_url_with_token(
     endpoint: &str,
     bucket: &str,
@@ -127,7 +134,6 @@ pub fn presign_url_with_token(
 }
 
 /// 按显式过期时间戳（epoch 秒）构造预签名 URL。
-#[allow(clippy::too_many_arguments)]
 fn build_presign_url(
     endpoint: &str,
     bucket: &str,
@@ -231,7 +237,7 @@ mod tests {
             "k",
             "id",
             "sec",
-            &Default::default()
+            &PresignOptions::default()
         )
         .is_err());
         assert!(presign_url(

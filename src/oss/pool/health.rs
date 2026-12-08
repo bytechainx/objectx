@@ -18,6 +18,10 @@ use super::OssPool;
 
 impl OssPool {
     /// 健康检查：HEAD bucket 成功返回 `Ok(())`。
+    ///
+    /// # Errors
+    ///
+    /// 当连接池已关闭、凭据获取失败、网络异常或服务端返回非 2xx 时返回 [`OssError`]。
     pub async fn ping(&self) -> OssResult<()> {
         self.ensure_open()?;
         let credentials = self.credentials().await?;
@@ -60,6 +64,10 @@ impl OssPool {
     }
 
     /// 健康检查（按 `operation_deadline` 限时）：返回结构化结果。
+    ///
+    /// # Errors
+    ///
+    /// 当连接池已关闭时返回 [`OssError::Unsupported`]。
     pub async fn health_check(&self) -> OssResult<OssHealth> {
         self.health(self.inner.config.operation_deadline).await
     }
@@ -68,6 +76,10 @@ impl OssPool {
     ///
     /// 远端不可达/无权限返回 `ready = false` 的结构化结果；
     /// 只有本地生命周期拒绝（池已关闭）才返回 `Err`。
+    ///
+    /// # Errors
+    ///
+    /// 当连接池已关闭时返回 [`OssError::Unsupported`]。
     pub async fn health(&self, deadline: Duration) -> OssResult<OssHealth> {
         let started = std::time::Instant::now();
         let outcome = time::timeout(deadline, self.ping()).await;

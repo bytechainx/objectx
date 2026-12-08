@@ -2,7 +2,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
 //! `put_object_multipart` 的端到端行为契约（本地脚本化 HTTP 桩，离线、不依赖真实 OSS）。
 //!
@@ -86,12 +87,11 @@ fn bind_same_port(addrs: &[SocketAddr]) -> (Vec<TcpListener>, u16) {
         for addr in addrs.iter().skip(1) {
             let mut with_port = *addr;
             with_port.set_port(port);
-            match TcpListener::bind(with_port) {
-                Ok(extra) => listeners.push(extra),
-                Err(_) => {
-                    complete = false;
-                    break;
-                }
+            if let Ok(extra) = TcpListener::bind(with_port) {
+                listeners.push(extra);
+            } else {
+                complete = false;
+                break;
             }
         }
         if complete {

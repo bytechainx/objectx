@@ -2,9 +2,10 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
-//! SigV4 已知向量（AWS 官方测试套件 + S3 文档示例）与预签名 URL 参数完整性。
+//! `SigV4` 已知向量（AWS 官方测试套件 + S3 文档示例）与预签名 URL 参数完整性。
 //!
 //! 向量来源：
 //!

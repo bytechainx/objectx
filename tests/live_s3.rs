@@ -2,7 +2,12 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
+)]
+#![expect(
+    clippy::doc_markdown,
+    reason = "在线集成测试文档注释包含大量方法与用例名，保持原文便于与清单对照"
 )]
 //! live 真连云（objectx::s3）：需先 `source /home/workspace/bytechainx/.config/objectx-s3.env`。
 //!
@@ -177,7 +182,7 @@ async fn live_config_from_env_toml_builder_and_endpoints() {
     assert_eq!(rebuilt.bucket, config.bucket);
     assert_eq!(rebuilt.region, config.region);
     assert_eq!(rebuilt.access_key_id, config.access_key_id);
-    assert!(rebuilt.access_key_secret == config.access_key_secret);
+    assert_eq!(rebuilt.access_key_secret, config.access_key_secret);
     assert_eq!(rebuilt.max_in_flight, 8);
     assert_eq!(rebuilt.max_retries, 2);
     assert_eq!(rebuilt.user_agent, "s3x-live-e2e/1");
@@ -268,14 +273,14 @@ async fn live_put_get_head_delete_roundtrip() {
         .await
         .expect("上传必须成功");
     assert_eq!(put_meta.key, key_str);
-    assert_eq!(put_meta.size, body.len() as u64);
+    assert_eq!(put_meta.size, u64::try_from(body.len()).unwrap_or(u64::MAX));
     assert!(put_meta.etag.is_some(), "上传响应必须带 ETag");
     assert_eq!(put_meta.content_type.as_deref(), Some("text/plain"));
 
     // head：ETag / last_modified / content_type / size 与上传一致。
     let head = client.head_object(&key).await.expect("HEAD 必须成功");
     assert_eq!(head.key, key_str);
-    assert_eq!(head.size, body.len() as u64);
+    assert_eq!(head.size, u64::try_from(body.len()).unwrap_or(u64::MAX));
     assert_eq!(head.etag, put_meta.etag);
     assert!(head.last_modified.is_some(), "HEAD 必须返回 Last-Modified");
     assert_eq!(head.content_type.as_deref(), Some("text/plain"));
@@ -286,7 +291,7 @@ async fn live_put_get_head_delete_roundtrip() {
         .await
         .expect("下载必须成功");
     assert_eq!(meta.key, key_str);
-    assert_eq!(meta.size, body.len() as u64);
+    assert_eq!(meta.size, u64::try_from(body.len()).unwrap_or(u64::MAX));
     assert_eq!(meta.etag, put_meta.etag);
     let mut collected = Vec::new();
     while let Some(chunk) = stream.next().await {
@@ -365,7 +370,7 @@ async fn live_batch_objects_roundtrip() {
     for (item, (key, body)) in puts.iter().zip(items.iter()) {
         assert_eq!(item.key, key.as_str());
         let meta = item.result.as_ref().expect("批量 put 必须成功");
-        assert_eq!(meta.size, body.len() as u64);
+        assert_eq!(meta.size, u64::try_from(body.len()).unwrap_or(u64::MAX));
     }
 
     let gets = client.get_objects(&keys, &DownloadOptions::default()).await;
@@ -422,11 +427,11 @@ async fn live_put_object_stream() {
             &key,
             stream,
             &UploadOptions::default().with_content_type("application/octet-stream"),
-            Some(payload.len() as u64),
+            Some(u64::try_from(payload.len()).unwrap_or(u64::MAX)),
         )
         .await
         .expect("流式上传必须成功");
-    assert_eq!(meta.size, payload.len() as u64);
+    assert_eq!(meta.size, u64::try_from(payload.len()).unwrap_or(u64::MAX));
     assert!(meta.etag.is_some());
     let downloaded = client.get_object_bytes(&key).await.expect("下载必须成功");
     assert_eq!(downloaded, payload);
@@ -868,7 +873,11 @@ fn live_pure_helpers_and_builders() {
     )
     .expect("解析必须成功");
     assert_eq!(parsed.deleted, ["a.txt".to_owned()]);
-    assert!(parsed.errors.is_empty());
+    assert!(
+        parsed.errors.is_empty(),
+        "批量删除响应错误列表必须为空: {:?}",
+        parsed.errors
+    );
 
     // parse_list_objects_v2 纯路径（真实响应已由 live_list 用例经客户端覆盖）。
     let listed = parse_list_objects_v2(

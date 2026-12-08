@@ -13,7 +13,11 @@ use reqwest::Method;
 use crate::oss::retry::with_retry_deadline;
 use crate::oss::types::{BatchItem, DeleteObjectsResult, PutObjectOutput, UploadOptions};
 
-use super::*;
+use super::{
+    build_delete_multiple_objects_xml, canonicalized_resource_with_subresources, content_md5,
+    map_network, normalize_key, parse_delete_result, read_limited_body, signed_headers_with,
+    status_error, OssClient, OssResult, MAX_DELETE_OBJECTS,
+};
 
 impl OssClient {
     /// 批量上传：对每个 `(key, data)` 并发执行 [`put_object_with`](Self::put_object_with)。
@@ -55,6 +59,10 @@ impl OssClient {
     /// key 在发起请求前统一校验，任一非法即整体返回 [`OssError::Config`]；
     /// 空输入直接返回空结果。单个 chunk 的请求级失败返回 `Err`；chunk 内
     /// 逐键失败保留在 [`DeleteObjectsResult::errors`] 中。
+    ///
+    /// # Errors
+    ///
+    /// 当任一 key 非法、XML 构建/解析失败、超过重试 deadline 或底层网络/服务端异常时返回 [`crate::oss::OssError`]。
     pub async fn delete_objects(&self, keys: &[&str]) -> OssResult<DeleteObjectsResult> {
         let mut normalized = Vec::with_capacity(keys.len());
         for key in keys {
@@ -136,7 +144,7 @@ impl OssClient {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::content_md5;
 
     #[test]
     fn content_md5_matches_rfc_vector() {

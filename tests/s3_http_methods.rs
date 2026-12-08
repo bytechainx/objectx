@@ -2,7 +2,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
 //! 每个公开操作真正发出的 HTTP 方法。
 //!
@@ -31,7 +32,7 @@ fn serve_recording(
     let listener = TcpListener::bind("127.0.0.1:0").expect("绑定本地端口必须成功");
     let addr = listener.local_addr().expect("读取本地地址");
     let methods: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let methods_server = methods.clone();
+    let methods_server = Arc::clone(&methods);
     let handle = std::thread::spawn(move || {
         for body in bodies {
             let Ok((mut stream, _)) = listener.accept() else {

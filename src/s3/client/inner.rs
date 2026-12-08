@@ -3,6 +3,7 @@
 //! 自 `src/client.rs` 下沉而来：`impl Inner`。`Inner` 的定义仍在门面 `src/client.rs`
 //! （其私有字段对子模块可见）；四个方法由门面的 `impl S3Client` 调用，故提为 `pub(super)`。
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -18,7 +19,7 @@ impl Inner {
     /// 获取一次并发许可（背压入口）；超时或信号量关闭都会失败。
     pub(super) async fn acquire(&self) -> S3Result<OwnedSemaphorePermit> {
         let timeout = Duration::from_millis(self.config.request_timeout_ms);
-        match tokio::time::timeout(timeout, self.sem.clone().acquire_owned()).await {
+        match tokio::time::timeout(timeout, Arc::clone(&self.sem).acquire_owned()).await {
             Ok(Ok(permit)) => Ok(permit),
             Ok(Err(_)) => Err(S3Error::Connection("并发信号量已关闭".to_owned())),
             Err(_) => Err(S3Error::Timeout(format!(
@@ -28,7 +29,7 @@ impl Inner {
         }
     }
 
-    /// 计算 SigV4 签名并组装 [`reqwest::RequestBuilder`]。
+    /// 计算 `SigV4` 签名并组装 [`reqwest::RequestBuilder`]。
     pub(super) fn build_request(
         &self,
         spec: &RequestSpec,

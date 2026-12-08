@@ -2,7 +2,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
 //! 「明文 HTTP + 未签名载荷」默认拒绝。
 //!
@@ -36,7 +37,7 @@ fn serve_bodies(
     let listener = TcpListener::bind("127.0.0.1:0").expect("绑定本地端口必须成功");
     let addr = listener.local_addr().expect("读取本地地址");
     let hits: Arc<AtomicUsize> = Arc::new(AtomicUsize::new(0));
-    let hits_server = hits.clone();
+    let hits_server = Arc::clone(&hits);
     let handle = std::thread::spawn(move || {
         for body in bodies {
             let Ok((mut stream, _)) = listener.accept() else {

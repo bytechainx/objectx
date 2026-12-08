@@ -11,9 +11,12 @@ use reqwest::StatusCode;
 use crate::oss::error::{OssError, OssResult};
 use crate::oss::sign::canonicalized_resource_with_subresources;
 
-use super::*;
+use super::{
+    map_network, read_limited_body, signed_headers, status_error, with_retry_deadline, OssClient,
+};
 
 /// 生命周期规则状态。
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LifecycleStatus {
     /// 规则生效。
@@ -214,6 +217,10 @@ impl OssClient {
     /// # Ok(())
     /// # }
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// 当规则列表为空、规则校验失败、网络异常或服务端返回非 2xx 状态码时返回 [`OssError`]。
     #[tracing::instrument(skip(self, rules))]
     pub async fn put_bucket_lifecycle(&self, rules: &[LifecycleRule]) -> OssResult<()> {
         if rules.is_empty() {
@@ -282,6 +289,10 @@ impl OssClient {
     }
 
     /// 读取 bucket 生命周期规则。
+    ///
+    /// # Errors
+    ///
+    /// 当网络异常、服务端返回非 2xx/404 错误或 XML 响应解析失败时返回 [`OssError`]。
     #[tracing::instrument(skip(self))]
     pub async fn get_bucket_lifecycle(&self) -> OssResult<Vec<LifecycleRule>> {
         let this = self.clone();
@@ -349,6 +360,10 @@ impl OssClient {
     }
 
     /// 删除 bucket 生命周期规则（清空服务端规则集）。
+    ///
+    /// # Errors
+    ///
+    /// 当网络异常或服务端返回非 2xx/404 错误时返回 [`OssError`]。
     #[tracing::instrument(skip(self))]
     pub async fn delete_bucket_lifecycle(&self) -> OssResult<()> {
         let this = self.clone();
@@ -457,13 +472,13 @@ mod tests {
 
     #[test]
     fn parse_lifecycle_xml_roundtrip() {
-        let xml = r#"<LifecycleConfiguration>
+        let xml = "<LifecycleConfiguration>
 <Rule><ID>r1</ID><Prefix>logs/</Prefix><Status>Enabled</Status>
 <Expiration><Days>30</Days></Expiration>
 <AbortMultipartUpload><Days>7</Days></AbortMultipartUpload></Rule>
 <Rule><ID>r2</ID><Prefix></Prefix><Status>Disabled</Status>
 <AbortMultipartUpload><Days>1</Days></AbortMultipartUpload></Rule>
-</LifecycleConfiguration>"#;
+</LifecycleConfiguration>";
         let rules = parse_lifecycle_xml(xml).expect("parse");
         assert_eq!(rules.len(), 2);
         assert_eq!(rules[0].id, "r1");

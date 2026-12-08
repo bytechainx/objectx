@@ -2,7 +2,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
 //! `ping()` 的失败与「可达但无权限」分支，以及 HTTP 错误体映射。
 //!
@@ -118,7 +119,10 @@ async fn data_plane_on_unreachable_endpoint_returns_err() {
         assert!(failed, "{label} 对不可达端点必须返回 Err");
     }
 
-    assert!(client.get_object(&key, &Default::default()).await.is_err());
+    assert!(client
+        .get_object(&key, &objectx::s3::DownloadOptions::default())
+        .await
+        .is_err());
     assert!(client.list_objects_v2(None, None, None).await.is_err());
 }
 

@@ -2,7 +2,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
 //! 公共 API 表面回归：导出项存在、可用，且公开类型满足 `Send + Sync`。
 
@@ -161,7 +162,7 @@ fn public_api_is_usable_end_to_end_without_network() {
     let cloned = client.clone();
     assert_eq!(cloned.config().bucket, "example-bucket");
     assert_eq!(client.retry_config(), default_retry_config());
-    assert!(client.multipart_orphan_audits().is_empty());
+    assert_eq!(client.multipart_orphan_audits(), Vec::new());
     assert_eq!(client.orphan_audit_overflow_count(), 0);
     assert!(!client.is_closed());
 
@@ -187,7 +188,7 @@ fn public_api_is_usable_end_to_end_without_network() {
 
     // 纯函数与类型
     let signature = sign_v1("secret", "GET", "", "", "date", "", "/example-bucket/k");
-    assert!(!signature.is_empty());
+    assert_ne!(signature, "");
     assert_eq!(
         authorization_header("id", &signature),
         format!("OSS id:{signature}")

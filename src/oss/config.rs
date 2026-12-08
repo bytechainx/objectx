@@ -20,9 +20,9 @@ use crate::oss::error::{OssError, OssResult};
 pub const ENV_ENDPOINT: &str = "FOUNDATIONX_OBJECTX_OSS_ENDPOINT";
 /// bucket 环境变量。
 pub const ENV_BUCKET: &str = "FOUNDATIONX_OBJECTX_OSS_BUCKET";
-/// AccessKeyId 环境变量。
+/// `AccessKeyId` 环境变量。
 pub const ENV_ACCESS_KEY_ID: &str = "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_ID";
-/// AccessKeySecret 环境变量（禁止写入源码或日志）。
+/// `AccessKeySecret` 环境变量（禁止写入源码或日志）。
 pub const ENV_ACCESS_KEY_SECRET: &str = "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_SECRET";
 /// 区域 id 环境变量（元数据；Signature V1 不强制使用）。
 pub const ENV_REGION: &str = "FOUNDATIONX_OBJECTX_OSS_REGION";
@@ -92,9 +92,9 @@ pub struct OssConfig {
     pub endpoint: String,
     /// Bucket 名称（小写字母、数字与连字符，3..=63 字节）。
     pub bucket: String,
-    /// AccessKeyId。
+    /// `AccessKeyId`。
     pub access_key_id: String,
-    /// AccessKeySecret（敏感，不公开读取）。
+    /// `AccessKeySecret`（敏感，不公开读取）。
     access_key_secret: String,
     /// 区域 id（元数据；Signature V1 不强制使用）。
     pub region: String,
@@ -133,7 +133,7 @@ impl fmt::Debug for OssConfig {
             .field("max_object_bytes", &self.max_object_bytes)
             .field("max_buffer_bytes", &self.max_buffer_bytes)
             .field("max_error_body_bytes", &self.max_error_body_bytes)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -175,8 +175,12 @@ impl OssConfig {
 
     /// 从 `FOUNDATIONX_OBJECTX_OSS_*` 环境变量加载；缺项 fail-closed。
     ///
-    /// endpoint / bucket / AccessKeyId / AccessKeySecret 必填，
+    /// endpoint / bucket / `AccessKeyId` / `AccessKeySecret` 必填，
     /// region 默认 `ap-northeast-1`，其余可调参数缺省时使用默认值。
+    ///
+    /// # Errors
+    ///
+    /// 当必填环境变量缺失、数值解析失败或配置校验不通过时返回 [`OssError::Config`]。
     pub fn from_env() -> OssResult<Self> {
         let endpoint = require_env(ENV_ENDPOINT)?;
         let bucket = require_env(ENV_BUCKET)?;
@@ -200,11 +204,19 @@ impl OssConfig {
     /// 从 TOML 字符串加载非 secret 字段，凭据与覆盖项仍从 `FOUNDATIONX_OBJECTX_OSS_*` 读取。
     ///
     /// 文件不得包含 `access_key_id` / `access_key_secret`。
+    ///
+    /// # Errors
+    ///
+    /// 当 TOML 语法错误、包含凭据键、schema 版本不支持或合并环境变量后校验失败时返回 [`OssError`]。
     pub fn from_toml(content: &str) -> OssResult<Self> {
         Self::parse_toml(content)?.into_config_with_env()
     }
 
     /// 从 TOML 文件加载；凭据与覆盖项从环境变量合并。
+    ///
+    /// # Errors
+    ///
+    /// 当文件不可读、TOML 解析失败或配置校验失败时返回 [`OssError`]。
     pub fn from_toml_file(path: impl AsRef<Path>) -> OssResult<Self> {
         let content = fs::read_to_string(path.as_ref()).map_err(|error| {
             OssError::Io(std::io::Error::new(
@@ -241,6 +253,10 @@ impl OssConfig {
     /// endpoint 不带 userinfo/path/query/fragment、bucket 命名合法、
     /// 超时与 deadline 均为正且 `operation_deadline >= request_timeout`、
     /// 所有上界落在 `1..=HARD_MAX_*`；`max_object_bytes` 与 `max_buffer_bytes` 相互独立。
+    ///
+    /// # Errors
+    ///
+    /// 当必填项为空、endpoint/bucket 非法或任一超时/资源上界越界时返回 [`OssError::Config`]。
     pub fn validate(&self) -> OssResult<()> {
         for (name, value) in [
             ("endpoint", self.endpoint.as_str()),
@@ -473,7 +489,7 @@ mod tests {
         assert_eq!(config.request_timeout, DEFAULT_REQUEST_TIMEOUT);
         assert!(!config.sse_enabled);
         assert!(config.security_token().is_none());
-        assert!(config.access_key_secret().is_empty());
+        assert_eq!(config.access_key_secret(), "");
         assert!(config.validate().is_err(), "默认配置缺必填项，必须校验失败");
     }
 
@@ -556,7 +572,7 @@ bucket = "demo-bucket"
 "#;
         // 测试进程未注入凭据时必失败；已注入时后续步骤仍应成功。
         match OssConfig::from_toml(toml) {
-            Ok(config) => assert!(!config.access_key_id.is_empty()),
+            Ok(config) => assert_ne!(config.access_key_id, ""),
             Err(error) => {
                 assert!(error.to_string().contains(ENV_ACCESS_KEY_ID), "{error}");
             }
@@ -626,6 +642,6 @@ bucket = "demo-bucket"
         assert_eq!(config.endpoint, "https://oss.example.com");
         assert_eq!(config.region, DEFAULT_REGION);
         assert_eq!(config.max_in_flight, DEFAULT_MAX_IN_FLIGHT);
-        assert!(config.bucket.is_empty());
+        assert_eq!(config.bucket, "");
     }
 }

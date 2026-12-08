@@ -2,7 +2,8 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::panic,
-    clippy::unreachable
+    clippy::unreachable,
+    reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
 //! 纯函数行为回归：签名向量、CanonicalizedResource、分片、key 校验、重试判定。
 //!
@@ -61,7 +62,7 @@ const INITIATE_SIGNATURE: &str = "PgucxVrEkprTdj6PxjXZ/V41Xr8=";
 const BUCKET_ROOT_SIGNATURE: &str = "xDz9ReVLbYqefA9P8wEftXm7gZM=";
 /// 固定向量 4：预签名形态（`Date` 位为 Expires 秒）。
 const PRESIGN_SIGNATURE: &str = "C/Z+oEWx2wstp6ES//XafsrRoxo=";
-/// 固定向量 5：含 CanonicalizedOSSHeaders 的完整 StringToSign。
+/// 固定向量 5：含 `CanonicalizedOSSHeaders` 的完整 `StringToSign`。
 const OSS_HEADERS_SIGNATURE: &str = "h7XSe5eonIvTvNHn3ZEP/0y7Rrk=";
 
 #[test]
@@ -212,7 +213,7 @@ fn split_parts_covers_boundaries() {
     assert_eq!(parts[2], b"ghi");
     assert_eq!(parts[3], b"j");
 
-    assert!(split_parts(b"", 4).is_empty());
+    assert_eq!(split_parts(b"", 4), Vec::<&[u8]>::new());
     assert_eq!(split_parts(data, 0), vec![&data[..]]);
     assert_eq!(split_parts(data, 10), vec![&data[..]]);
     assert_eq!(split_parts(data, usize::MAX), vec![&data[..]]);

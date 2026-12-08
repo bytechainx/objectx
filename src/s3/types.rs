@@ -21,7 +21,7 @@ pub struct ObjectKey(String);
 impl ObjectKey {
     /// 校验并构造对象键。
     ///
-    /// # 错误
+    /// # Errors
     ///
     /// 任一校验失败返回 [`S3Error::InvalidObjectKey`]；错误消息只描述违规原因，
     /// 不回显完整键内容。
@@ -117,7 +117,7 @@ impl ObjectMeta {
         self
     }
 
-    /// 设置 ETag。
+    /// 设置 `ETag`。
     #[must_use]
     pub fn with_etag(mut self, etag: impl Into<String>) -> Self {
         self.etag = Some(etag.into());
@@ -176,7 +176,7 @@ pub struct UploadOptions {
     pub content_type: Option<String>,
     /// 自定义元数据，写入 `x-amz-meta-*` 头。
     ///
-    /// 键名允许 ASCII 字母、数字、`-` 与 `_`，发送前统一转为 ASCII 小写以匹配 SigV4
+    /// 键名允许 ASCII 字母、数字、`-` 与 `_`，发送前统一转为 ASCII 小写以匹配 `SigV4`
     /// 规范头名与 [`ObjectMeta::user_metadata`] 读回键名。
     ///
     /// 注意：若前置 Nginx / 反向代理未启用 `underscores_in_headers on`，含 `_` 的
@@ -186,7 +186,7 @@ pub struct UploadOptions {
     pub storage_class: Option<String>,
     /// 条件写：`If-None-Match`（常见取值 `*`，键已存在则 412）。
     pub if_none_match: Option<String>,
-    /// 条件写：`If-Match`（ETag 未变才写，否则 412）。
+    /// 条件写：`If-Match`（`ETag` 未变才写，否则 412）。
     pub if_match: Option<String>,
 }
 

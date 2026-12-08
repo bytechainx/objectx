@@ -64,14 +64,14 @@ impl OssConfigBuilder {
         self
     }
 
-    /// 设置 AccessKeyId。
+    /// 设置 `AccessKeyId`。
     #[must_use]
     pub fn access_key_id(mut self, value: impl Into<String>) -> Self {
         self.access_key_id = Some(value.into());
         self
     }
 
-    /// 设置 AccessKeySecret。
+    /// 设置 `AccessKeySecret`。
     #[must_use]
     pub fn access_key_secret(mut self, value: impl Into<String>) -> Self {
         self.access_key_secret = Some(value.into());
@@ -143,12 +143,20 @@ impl OssConfigBuilder {
 
     /// 设置是否启用 SSE-S3 加密（默认 `false`）。
     #[must_use]
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "对外公开的 Builder 配置方法，保持现有 bool 开关 API 兼容"
+    )]
     pub fn sse_enabled(mut self, value: bool) -> Self {
         self.sse_enabled = Some(value);
         self
     }
 
     /// 构建并校验；缺必填项或超限时返回 [`OssError::Config`]。
+    ///
+    /// # Errors
+    ///
+    /// 当必填字段缺失或最终配置校验不通过时返回 [`OssError::Config`]。
     pub fn build(self) -> OssResult<OssConfig> {
         let config = OssConfig {
             endpoint: self

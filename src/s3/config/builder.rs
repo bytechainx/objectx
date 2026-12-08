@@ -82,6 +82,10 @@ impl S3ConfigBuilder {
 
     /// 设置是否强制 path-style 寻址。
     #[must_use]
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "对外公开的 Builder 配置方法，保持现有 bool 开关 API 兼容"
+    )]
     pub fn force_path_style(mut self, force_path_style: bool) -> Self {
         self.inner.force_path_style = force_path_style;
         self
@@ -89,7 +93,12 @@ impl S3ConfigBuilder {
 
     /// 允许在明文 HTTP endpoint 上使用 `UNSIGNED-PAYLOAD`（默认拒绝）。
     ///
-    /// 仅在确认「请求体完整性不受保护」可接受时开启（例如本地 MinIO 调试）。
+    /// 仅在确认「请求体完整性不受保护」可接受时开启（例如本地 `MinIO` 调试）。
+    #[must_use]
+    #[expect(
+        clippy::fn_params_excessive_bools,
+        reason = "对外公开的 Builder 配置方法，保持现有 bool 开关 API 兼容"
+    )]
     pub fn allow_unsigned_payload_over_http(mut self, allow: bool) -> Self {
         self.inner.allow_unsigned_payload_over_http = allow;
         self
@@ -105,9 +114,9 @@ impl S3ConfigBuilder {
     /// 设置连接超时（`None` 表示不单独限制）。
     #[must_use]
     pub fn connect_timeout(mut self, timeout: Option<Duration>) -> Self {
-        self.inner.connect_timeout_ms = timeout
-            .map(|timeout| u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX))
-            .unwrap_or(0);
+        self.inner.connect_timeout_ms = timeout.map_or(0, |timeout| {
+            u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX)
+        });
         self
     }
 
@@ -140,6 +149,10 @@ impl S3ConfigBuilder {
     }
 
     /// 校验并产出配置。
+    ///
+    /// # Errors
+    ///
+    /// 当任一配置字段校验不通过时返回 [`crate::s3::S3Error::Config`]。
     pub fn build(self) -> S3Result<S3Config> {
         self.inner.validate()?;
         Ok(self.inner)
