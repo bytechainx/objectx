@@ -20,6 +20,7 @@
 //!   响应处理完毕才释放。[`S3Client::get_object`] 返回的字节流会**继续持有**该许可
 //!   （见 [`guarded_body_stream`]），因此流未被消费完或未被丢弃之前，不会让出并发额度。
 
+use std::collections::{btree_map::Entry, BTreeMap};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
@@ -235,6 +236,26 @@ fn is_reachable_without_permission(status: StatusCode) -> bool {
     status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN
 }
 
+/// 构造 `CreateBucket`（`PUT /{bucket}`）请求描述与可选 XML 请求体。
+///
+/// `us-east-1` 发送空体与 [`EMPTY_PAYLOAD_SHA256`](crate::s3::EMPTY_PAYLOAD_SHA256)；
+/// 其余区域附带 `<CreateBucketConfiguration>` XML 并计算精确 SHA-256 载荷哈希。
+fn create_bucket_spec(config: &S3Config) -> (RequestSpec, Option<Bytes>) {
+    match xml::build_create_bucket_body(&config.region) {
+        Some(body) => {
+            let body_bytes = Bytes::from(body.into_bytes());
+            let spec = RequestSpec::new(Method::PUT, config, None)
+                .with_headers(vec![(
+                    "content-type".to_owned(),
+                    "application/xml".to_owned(),
+                )])
+                .with_payload_hash(sign::sha256_hex(&body_bytes));
+            (spec, Some(body_bytes))
+        }
+        None => (RequestSpec::new(Method::PUT, config, None), None),
+    }
+}
+
 /// 从响应头构造对象元数据。
 fn object_meta_from_headers(key: &ObjectKey, headers: &HeaderMap) -> ObjectMeta {
     let size = header_value(headers, "content-length")
@@ -243,17 +264,57 @@ fn object_meta_from_headers(key: &ObjectKey, headers: &HeaderMap) -> ObjectMeta 
     ObjectMeta {
         key: key.as_str().to_owned(),
         size,
-        etag: header_value(headers, "etag"),
+        etag: etag_header_value(headers),
         last_modified: header_value(headers, "last-modified"),
         content_type: header_value(headers, "content-type"),
+        user_metadata: extract_user_metadata(headers),
     }
 }
 
-/// 读取响应头取值（缺失或非 UTF-8 时返回 `None`，并去掉 ETag 的引号）。
+/// 提取所有 `x-amz-meta-*` 响应头为确定性映射（键名已去前缀并保证 ASCII 小写）。
+///
+/// - 过滤空后缀键名与非 UTF-8 头值；
+/// - 保留值内引号不做 `trim_matches('"')`，仅按 RFC 9110 对头值首尾做 `trim()`；
+/// - 同一键出现多值时按 RFC 9110 以 `, ` 拼接。
+fn extract_user_metadata(headers: &HeaderMap) -> BTreeMap<String, String> {
+    let mut metadata = BTreeMap::new();
+    for (name, value) in headers {
+        let Some(meta_key) = name.as_str().strip_prefix("x-amz-meta-") else {
+            continue;
+        };
+        if meta_key.is_empty() {
+            continue;
+        }
+        let Ok(raw) = value.to_str() else {
+            continue;
+        };
+        let trimmed = raw.trim();
+        match metadata.entry(meta_key.to_owned()) {
+            Entry::Vacant(slot) => {
+                slot.insert(trimmed.to_owned());
+            }
+            Entry::Occupied(mut slot) => {
+                let existing = slot.get_mut();
+                existing.push_str(", ");
+                existing.push_str(trimmed);
+            }
+        }
+    }
+    metadata
+}
+
+/// 读取响应头取值（缺失或非 UTF-8 时返回 `None`，保留原值不做引号裁剪）。
 fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
     headers
         .get(name)
         .and_then(|value| value.to_str().ok())
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+/// 读取 `ETag` 响应头并去掉首尾双引号。
+fn etag_header_value(headers: &HeaderMap) -> Option<String> {
+    header_value(headers, "etag")
         .map(|value| value.trim_matches('"').to_owned())
         .filter(|value| !value.is_empty())
 }
@@ -561,6 +622,102 @@ mod tests {
         assert!(object_meta_from_headers(&key, &HeaderMap::new())
             .etag
             .is_none());
+    }
+
+    #[test]
+    fn object_meta_extracts_user_metadata_case_insensitive() {
+        let mut headers = HeaderMap::new();
+        headers.insert("content-length", HeaderValue::from_static("128"));
+        headers.insert("etag", HeaderValue::from_static("\"etag-quoted\""));
+        headers.insert(
+            "x-amz-meta-sha256",
+            HeaderValue::from_static("0123456789abcdef"),
+        );
+        headers.insert(
+            "x-amz-meta-artifact_kind",
+            HeaderValue::from_static("daily_bar"),
+        );
+        headers.insert(
+            "x-amz-meta-provider_symbol",
+            HeaderValue::from_static("\"^GSPC\""),
+        );
+        headers.insert("x-amz-meta-fx_pair", HeaderValue::from_static("EURUSD=X"));
+        headers.append("x-amz-meta-tags", HeaderValue::from_static("  alpha "));
+        headers.append("x-amz-meta-tags", HeaderValue::from_static(" \"beta\" "));
+        // 空后缀应被忽略。
+        headers.insert("x-amz-meta-", HeaderValue::from_static("ignored"));
+
+        let key = ObjectKey::new("archive/gspc.json").expect("合法键");
+        let meta = object_meta_from_headers(&key, &headers);
+        assert_eq!(meta.etag.as_deref(), Some("etag-quoted"));
+        assert_eq!(meta.user_metadata("SHA256"), Some("0123456789abcdef"));
+        assert_eq!(meta.user_metadata("sha256"), Some("0123456789abcdef"));
+        assert_eq!(meta.user_metadata("artifact_kind"), Some("daily_bar"));
+        assert_eq!(
+            meta.user_metadata("PROVIDER_SYMBOL"),
+            Some("\"^GSPC\""),
+            "用户元数据不得误删引号"
+        );
+        assert_eq!(meta.user_metadata("fx_pair"), Some("EURUSD=X"));
+        assert_eq!(meta.user_metadata("tags"), Some("alpha, \"beta\""));
+        assert!(!meta.user_metadata.contains_key(""));
+        assert_eq!(meta.user_metadata.len(), 5);
+    }
+
+    #[test]
+    fn create_bucket_body_follows_s3_region_rule() {
+        let us_east = S3Config {
+            region: "us-east-1".to_owned(),
+            endpoint: Some("https://minio.example.com:9000".to_owned()),
+            force_path_style: true,
+            ..config("examplebucket")
+        };
+        let (us_spec, us_body) = create_bucket_spec(&us_east);
+        assert!(us_body.is_none(), "us-east-1 必须发送空请求体");
+        assert_eq!(us_spec.payload_hash, sign::EMPTY_PAYLOAD_SHA256);
+        let us_req = build(&us_spec, &us_east, us_body);
+        assert_eq!(us_req.method(), Method::PUT);
+        assert_eq!(
+            us_req.url().as_str(),
+            "https://minio.example.com:9000/examplebucket"
+        );
+        assert_eq!(
+            us_req
+                .headers()
+                .get("x-amz-content-sha256")
+                .and_then(|v| v.to_str().ok()),
+            Some(sign::EMPTY_PAYLOAD_SHA256)
+        );
+
+        let ap_se = S3Config {
+            region: "ap-southeast-1".to_owned(),
+            endpoint: Some("https://minio.example.com:9000".to_owned()),
+            force_path_style: true,
+            ..config("examplebucket")
+        };
+        let (ap_spec, ap_body) = create_bucket_spec(&ap_se);
+        let body_bytes = ap_body.clone().expect("ap-southeast-1 必须携带 XML 体");
+        let body_text = std::str::from_utf8(&body_bytes).expect("XML 为合法 UTF-8");
+        assert!(body_text.contains("<CreateBucketConfiguration"));
+        assert!(body_text.contains("<LocationConstraint>ap-southeast-1</LocationConstraint>"));
+        let expected_hash = sign::sha256_hex(&body_bytes);
+        assert_eq!(ap_spec.payload_hash, expected_hash);
+        let ap_req = build(&ap_spec, &ap_se, ap_body);
+        assert_eq!(ap_req.method(), Method::PUT);
+        assert_eq!(
+            ap_req
+                .headers()
+                .get("x-amz-content-sha256")
+                .and_then(|v| v.to_str().ok()),
+            Some(expected_hash.as_str())
+        );
+        assert_eq!(
+            ap_req
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok()),
+            Some("application/xml")
+        );
     }
 
     #[test]

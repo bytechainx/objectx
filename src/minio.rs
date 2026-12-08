@@ -511,6 +511,22 @@ impl MinioClient {
         self.inner.bucket_exists().await
     }
 
+    /// 创建目标存储桶（`PUT /{bucket}`）。语义同 [`S3Client::create_bucket`]。
+    ///
+    /// 桶已存在时原样返回服务端 `409` [`S3Error::Backend`]；幂等建桶请使用 [`Self::ensure_bucket`]。
+    pub async fn create_bucket(&self) -> S3Result<()> {
+        self.inner.create_bucket().await
+    }
+
+    /// 幂等确保目标存储桶存在（`PUT /{bucket}`）。语义同 [`S3Client::ensure_bucket`]。
+    ///
+    /// - `2xx` -> `Ok(true)`（本次新创建）；
+    /// - `409 BucketAlreadyOwnedByYou` 或 `409 BucketAlreadyExists` 且 `HEAD /{bucket}` 为 `2xx` -> `Ok(false)`；
+    /// - `409 BucketAlreadyExists` 且 `HEAD /{bucket}` 返回 `401` / `403` -> fail-closed 返回原始 `409` [`S3Error::Backend`]。
+    pub async fn ensure_bucket(&self) -> S3Result<bool> {
+        self.inner.ensure_bucket().await
+    }
+
     /// 上传内存对象。语义同 [`S3Client::put_object`]。
     pub async fn put_object(
         &self,
@@ -747,6 +763,8 @@ mod public_api_surface {
         let _from_toml_fn = MinioConfig::from_toml;
         let _ping_fn = MinioClient::ping;
         let _bucket_exists_fn = MinioClient::bucket_exists;
+        let _create_bucket_fn = MinioClient::create_bucket;
+        let _ensure_bucket_fn = MinioClient::ensure_bucket;
         let _health_fn = MinioClient::health_check;
         let _put_fn = MinioClient::put_object;
         let _put_stream_fn = MinioClient::put_object_stream;

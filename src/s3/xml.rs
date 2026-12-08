@@ -1,9 +1,10 @@
 //! S3 XML 响应解析与请求体构造（`quick-xml`）。
 //!
-//! 只覆盖本 crate 用到的三种文档：
+//! 只覆盖本 crate 用到的四种文档：
 //!
 //! - `ListObjectsV2` 响应（[`parse_list_objects_v2`]）；
 //! - 批量删除请求体与响应（[`build_delete_objects_body`] / [`parse_delete_objects`]）；
+//! - 建桶请求体（`build_create_bucket_body`）；
 //! - 通用 `<Error><Code>/<Message>` 错误体（[`parse_error_code_message`]）。
 //!
 //! 解析失败统一落到 [`S3Error::Serialization`]，且错误消息中的响应片段由调用方
@@ -170,6 +171,26 @@ fn apply_list_element(
         _ => {}
     }
     Ok(())
+}
+
+/// 构造 `CreateBucket` 请求体（`PUT /{bucket}`）。
+///
+/// AWS S3 规范要求 `us-east-1` 发送空请求体（携带 `<LocationConstraint>us-east-1</LocationConstraint>`
+/// 会返回 `InvalidLocationConstraint`），因此 `us-east-1` 返回 `None`；其余区域返回
+/// 标准 `<CreateBucketConfiguration>` XML，并对区域值做 XML 文本转义。
+#[must_use]
+pub(crate) fn build_create_bucket_body(region: &str) -> Option<String> {
+    let trimmed = region.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("us-east-1") {
+        return None;
+    }
+    Some(format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <CreateBucketConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">\
+         <LocationConstraint>{}</LocationConstraint>\
+         </CreateBucketConfiguration>",
+        xml_escape(trimmed)
+    ))
 }
 
 /// 构造 `DeleteObjects` 请求体（`POST /{bucket}?delete`）。
@@ -446,6 +467,27 @@ mod tests {
             parse_list_objects_v2("<ListBucketResult><Contents>"),
             Err(S3Error::Serialization(_))
         ));
+    }
+
+    #[test]
+    fn builds_create_bucket_body_by_region() {
+        assert_eq!(build_create_bucket_body("us-east-1"), None);
+        assert_eq!(build_create_bucket_body("US-EAST-1"), None);
+        assert_eq!(build_create_bucket_body("   "), None);
+
+        let body = build_create_bucket_body("ap-southeast-1").expect("非 us-east-1 需带 XML");
+        assert!(body.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
+        assert!(body.contains(
+            "<CreateBucketConfiguration xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">"
+        ));
+        assert!(body.contains("<LocationConstraint>ap-southeast-1</LocationConstraint>"));
+        assert!(body.ends_with("</CreateBucketConfiguration>"));
+
+        let escaped = build_create_bucket_body("eu-<west>&1").expect("特殊字符应被转义");
+        assert!(
+            escaped.contains("<LocationConstraint>eu-&lt;west&gt;&amp;1</LocationConstraint>"),
+            "{escaped}"
+        );
     }
 
     #[test]

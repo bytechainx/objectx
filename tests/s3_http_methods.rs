@@ -83,6 +83,8 @@ async fn every_operation_uses_its_expected_http_method() {
     // 响应脚本与下方调用顺序一一对应；空串表示该操作不读取响应体。
     let (endpoint, methods, server) = serve_recording(vec![
         "",         // ping            -> HEAD
+        "",         // create_bucket   -> PUT
+        "",         // ensure_bucket   -> PUT
         "",         // put_object      -> PUT
         "payload",  // get_object      -> GET
         "payload",  // get_object_bytes -> GET
@@ -93,6 +95,14 @@ async fn every_operation_uses_its_expected_http_method() {
     let client = S3Client::new(config(&endpoint)).expect("客户端构造必须成功");
 
     client.ping().await.expect("ping 必须成功");
+    client
+        .create_bucket()
+        .await
+        .expect("create_bucket 必须成功");
+    assert!(client
+        .ensure_bucket()
+        .await
+        .expect("ensure_bucket 必须成功"));
     client
         .put_object(
             &key(),
@@ -126,7 +136,7 @@ async fn every_operation_uses_its_expected_http_method() {
     let recorded = methods.lock().expect("方法表锁").clone();
     assert_eq!(
         recorded,
-        vec!["HEAD", "PUT", "GET", "GET", "HEAD", "DELETE", "GET"],
+        vec!["HEAD", "PUT", "PUT", "PUT", "GET", "GET", "HEAD", "DELETE", "GET"],
         "各操作发出的 HTTP 方法必须与预期一致"
     );
     server.join().expect("桩服务线程不得 panic");

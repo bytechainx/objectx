@@ -20,9 +20,9 @@ use crate::s3::types::{ByteStream, DownloadOptions, ObjectKey, ObjectMeta, Uploa
 use crate::s3::xml::{self, ListObjectsResult};
 
 use super::{
-    build_http_client, guarded_body_stream, header_value, is_reachable_without_permission,
-    map_http_error, map_transport_error, object_meta_from_headers, read_body_prefix,
-    with_body_prefix, Inner, RequestSpec, S3Client, S3Health, MAX_LIST_KEYS,
+    build_http_client, create_bucket_spec, etag_header_value, guarded_body_stream,
+    is_reachable_without_permission, map_http_error, map_transport_error, object_meta_from_headers,
+    read_body_prefix, with_body_prefix, Inner, RequestSpec, S3Client, S3Health, MAX_LIST_KEYS,
 };
 
 impl S3Client {
@@ -121,9 +121,62 @@ impl S3Client {
         Err(map_http_error(status, &body))
     }
 
+    /// 创建配置中的目标存储桶（`PUT /{bucket}`）。
+    ///
+    /// - 当 `region != "us-east-1"` 时，自动附带标准
+    ///   `<CreateBucketConfiguration><LocationConstraint>{region}</LocationConstraint></CreateBucketConfiguration>`
+    ///   并计算精确 SHA-256 载荷签名；`us-east-1` 发送空请求体（AWS S3 规范要求，否则报 `InvalidLocationConstraint`）。
+    /// - 桶已存在时原样返回服务端 `409` [`S3Error::Backend`]（不吞错误）；幂等建桶请使用 [`Self::ensure_bucket`]。
+    /// - 不自动重试非幂等 `4xx`，仅对 [`S3Error::is_retryable`] 瞬时故障按 `RetryConfig` 重试。
+    pub async fn create_bucket(&self) -> S3Result<()> {
+        let (spec, body) = create_bucket_spec(&self.inner.config);
+        retry::with_retry(&self.inner.retry, "create_bucket", || {
+            let spec = &spec;
+            let body = body.clone();
+            async move { self.inner.send_checked(spec, body).await }
+        })
+        .await?;
+        Ok(())
+    }
+
+    /// 幂等确保配置中的目标存储桶存在（`PUT /{bucket}`）。
+    ///
+    /// - `2xx` -> `Ok(true)`（本次新创建）；
+    /// - `409` 且 S3 错误码为 `BucketAlreadyOwnedByYou` -> `Ok(false)`（已归当前账号持有）；
+    /// - `409` 且 S3 错误码为 `BucketAlreadyExists` ->
+    ///   - 追加 [`Self::bucket_exists`]（`HEAD /{bucket}`）确认归属可见性：返回 `2xx` 视同已存在返回 `Ok(false)`；
+    ///   - 若 `HEAD /{bucket}` 返回 `401` / `403`（全局命名空间被他人占用）或 `404`，则 fail-closed 返回原始 `409` [`S3Error::Backend`]；
+    /// - `401` / `403` 及其他错误状态码或传输失败 -> `Err`。
+    pub async fn ensure_bucket(&self) -> S3Result<bool> {
+        match self.create_bucket().await {
+            Ok(()) => Ok(true),
+            Err(error) => match &error {
+                S3Error::Backend {
+                    status: 409,
+                    code: Some(code),
+                    ..
+                } if code == "BucketAlreadyOwnedByYou" => Ok(false),
+                S3Error::Backend {
+                    status: 409,
+                    code: Some(code),
+                    ..
+                } if code == "BucketAlreadyExists" => match self.bucket_exists().await {
+                    Ok(true) => Ok(false),
+                    Ok(false)
+                    | Err(S3Error::Backend {
+                        status: 401 | 403, ..
+                    }) => Err(error),
+                    Err(check_error) => Err(check_error),
+                },
+                _ => Err(error),
+            },
+        }
+    }
+
     /// 上传一段内存数据。
     ///
-    /// 返回的对象元数据取自响应头（`ETag`）；`size` 为请求体字节数。
+    /// 返回的对象元数据取自响应头（`ETag`）；`size` 为请求体字节数，
+    /// `user_metadata` 同步回填本次归一化后的 `options.metadata`。
     pub async fn put_object(
         &self,
         key: &ObjectKey,
@@ -143,9 +196,10 @@ impl S3Client {
         Ok(ObjectMeta {
             key: key.as_str().to_owned(),
             size,
-            etag: header_value(response.headers(), "etag"),
+            etag: etag_header_value(response.headers()),
             last_modified: None,
             content_type: options.content_type.clone(),
+            user_metadata: options.normalized_user_metadata(),
         })
     }
 
@@ -206,9 +260,10 @@ impl S3Client {
         Ok(ObjectMeta {
             key: key.as_str().to_owned(),
             size: content_length.unwrap_or_default(),
-            etag: header_value(response.headers(), "etag"),
+            etag: etag_header_value(response.headers()),
             last_modified: None,
             content_type: options.content_type.clone(),
+            user_metadata: options.normalized_user_metadata(),
         })
     }
 

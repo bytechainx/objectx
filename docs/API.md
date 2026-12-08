@@ -29,11 +29,11 @@
 | --- | --- | --- |
 | 配置 | `S3Config` / `S3ConfigBuilder` | `from_env`（前缀 `FOUNDATIONX_OBJECTX_S3_`）/ `from_toml` / `validate` / `builder` / `effective_endpoint` / `bucket_url` / `object_url` |
 | 端点 | `aws_endpoint_for_region` | AWS 官方区域端点推导 |
-| 客户端 | `S3Client` | `new`（同步）/ `connect`（异步，只校验构造）/ `connect_from_env` / `ping` / `health_check` + `put_object` / `put_object_stream` / `get_object` / `get_object_bytes` / `delete_object` / `head_object` / `list_objects_v2` / `put_objects` / `get_objects` / `delete_objects` |
+| 客户端 | `S3Client` | `new`（同步）/ `connect`（异步，只校验构造）/ `connect_from_env` / `ping` / `health_check` / `bucket_exists` / `create_bucket` / `ensure_bucket` + `put_object` / `put_object_stream` / `get_object` / `get_object_bytes` / `delete_object` / `head_object` / `list_objects_v2` / `put_objects` / `get_objects` / `delete_objects` |
 | 批量 | `BatchItem`、`DeleteError`、`DeleteObjectsResult`、`MAX_DELETE_OBJECTS` | `put_objects`/`get_objects` 扇出逐项成败、`delete_objects` 走 `DeleteObjects`（单次 ≤1000 键自动分块，`Content-MD5` 自动计算，逐键结果合并） |
 | 健康 | `S3Health` | `healthy` / `endpoint` / `bucket` / `latency_ms` |
 | 对象键 | `ObjectKey` | 已校验：非空、无前导 `/`、无 `..`、无控制字符、≤ 1024 字节 |
-| 数据形态 | `ObjectMeta` / `UploadOptions` / `DownloadOptions` / `ByteStream` / `byte_stream_from_bytes` | 元数据、读写选项与下载流 |
+| 数据形态 | `ObjectMeta`（含 `user_metadata`）/ `UploadOptions` / `DownloadOptions` / `ByteStream` / `byte_stream_from_bytes` | 元数据（透传 `x-amz-meta-*`）、读写选项与下载流 |
 | 预签名 | `presign_get` / `presign_put` / `presign_url` / `PresignOptions` | query-string 签名临时 URL，有效期收敛到 1 秒 ~ 7 天 |
 | 错误 | `S3Error`（`is_retryable`）/ `S3Result` | 错误消息只含 HTTP 状态码、S3 错误码与截断后的服务端消息 |
 | 重试 | `RetryConfig` / `with_retry` / `with_retry_deadline` / `backoff_delay` / `is_s3_retryable` | 指数退避 + 抖动，可加总 deadline |
@@ -57,7 +57,7 @@
 | --- | --- | --- |
 | 常量 | `DEFAULT_ENDPOINT` / `DEFAULT_REGION` / `ENV_*` | `ENV_*` 前缀 `FOUNDATIONX_OBJECTX_MINIO_`（含 `ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP`） |
 | 配置 | `MinioConfig` / `MinioConfigBuilder` | `builder()` / `from_env()` / `from_toml()` / `validate()` / `s3_config()` / `into_s3_config()` |
-| 客户端 | `MinioClient` | `new` / `connect` / `connect_from_env` / `config` / `s3_client` + 单对象方法 + `put_objects` / `get_objects`（返回 `Vec<BatchItem<...>>`）/ `delete_objects`（返回 `S3Result<DeleteObjectsResult>`） |
+| 客户端 | `MinioClient` | `new` / `connect` / `connect_from_env` / `config` / `s3_client` / `bucket_exists` / `create_bucket` / `ensure_bucket` + 单对象方法 + `put_objects` / `get_objects`（返回 `Vec<BatchItem<...>>`）/ `delete_objects`（返回 `S3Result<DeleteObjectsResult>`） |
 
 ## 最小用法
 

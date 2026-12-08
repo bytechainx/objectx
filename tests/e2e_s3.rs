@@ -20,7 +20,7 @@
 //!   cargo test --test e2e_s3 -- --test-threads=1
 //! ```
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::time::Duration;
@@ -92,11 +92,15 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("field", "ObjectMeta::key"),
     ("field", "ObjectMeta::last_modified"),
     ("field", "ObjectMeta::size"),
+    ("field", "ObjectMeta::user_metadata"),
+    ("fn", "ObjectMeta::insert_user_metadata"),
     ("fn", "ObjectMeta::new"),
+    ("fn", "ObjectMeta::user_metadata"),
     ("fn", "ObjectMeta::with_content_type"),
     ("fn", "ObjectMeta::with_etag"),
     ("fn", "ObjectMeta::with_last_modified"),
     ("fn", "ObjectMeta::with_size"),
+    ("fn", "ObjectMeta::with_user_metadata"),
     ("type", "PresignOptions"),
     ("field", "PresignOptions::expires_in_secs"),
     ("field", "PresignOptions::method"),
@@ -118,8 +122,10 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "S3Client::config"),
     ("fn", "S3Client::connect"),
     ("fn", "S3Client::connect_from_env"),
+    ("fn", "S3Client::create_bucket"),
     ("fn", "S3Client::delete_object"),
     ("fn", "S3Client::delete_objects"),
+    ("fn", "S3Client::ensure_bucket"),
     ("fn", "S3Client::get_object"),
     ("fn", "S3Client::get_object_bytes"),
     ("fn", "S3Client::get_objects"),
@@ -527,28 +533,42 @@ fn phase_value_types() {
     hit("fn", "ObjectMeta::with_etag");
     hit("fn", "ObjectMeta::with_last_modified");
     hit("fn", "ObjectMeta::with_content_type");
+    hit("fn", "ObjectMeta::with_user_metadata");
+    hit("fn", "ObjectMeta::insert_user_metadata");
+    hit("fn", "ObjectMeta::user_metadata");
+    let mut initial_meta = BTreeMap::new();
+    initial_meta.insert("Artifact_Kind".to_owned(), "daily_bar".to_owned());
     let meta = ObjectMeta::new("k")
         .with_size(3)
         .with_etag("etag")
         .with_last_modified("now")
-        .with_content_type("text/plain");
+        .with_content_type("text/plain")
+        .with_user_metadata(initial_meta)
+        .insert_user_metadata("SHA256", "deadbeef");
+    assert_eq!(meta.user_metadata("sha256"), Some("deadbeef"));
     let ObjectMeta {
         key: meta_key,
         size,
         etag,
         last_modified,
         content_type,
+        user_metadata,
     } = meta;
     hit("field", "ObjectMeta::key");
     hit("field", "ObjectMeta::size");
     hit("field", "ObjectMeta::etag");
     hit("field", "ObjectMeta::last_modified");
     hit("field", "ObjectMeta::content_type");
+    hit("field", "ObjectMeta::user_metadata");
     assert_eq!(meta_key, "k");
     assert_eq!(size, 3);
     assert_eq!(etag.as_deref(), Some("etag"));
     assert_eq!(last_modified.as_deref(), Some("now"));
     assert_eq!(content_type.as_deref(), Some("text/plain"));
+    assert_eq!(
+        user_metadata.get("artifact_kind").map(String::as_str),
+        Some("daily_bar")
+    );
 
     hit("type", "UploadOptions");
     hit("fn", "UploadOptions::with_content_type");
@@ -1053,6 +1073,10 @@ async fn phase_client(endpoint: &str) {
     client.ping().await.expect("桩 HEAD ping");
     hit("fn", "S3Client::bucket_exists");
     assert!(client.bucket_exists().await.expect("桩 bucket_exists"));
+    hit("fn", "S3Client::create_bucket");
+    client.create_bucket().await.expect("桩 create_bucket");
+    hit("fn", "S3Client::ensure_bucket");
+    assert!(client.ensure_bucket().await.expect("桩 ensure_bucket"));
     hit("fn", "S3Client::health_check");
     hit("type", "S3Health");
     let health = client.health_check().await.expect("桩 health");
@@ -1192,6 +1216,8 @@ async fn e2e_public_api_offline_roundtrip() {
     // 扇出请求并发到达，桩按 accept 顺序应答：put/get 槽位统一回 `payload`
     // （PUT 忽略响应体，GET 需要它）；delete_objects 是串行最后一个请求。
     let (endpoint, handle) = serve_ok(vec![
+        "",
+        "",
         "",
         "",
         "",

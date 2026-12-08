@@ -16,8 +16,9 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
+use futures_util::StreamExt;
 use objectx::minio::{MinioClient, MinioConfig};
-use objectx::s3::{DownloadOptions, ObjectKey, UploadOptions};
+use objectx::s3::{DownloadOptions, ObjectKey, S3Error, UploadOptions};
 
 fn env_config() -> MinioConfig {
     MinioConfig::from_env().expect("FOUNDATIONX_OBJECTX_MINIO_* 必须已注入")
@@ -76,4 +77,77 @@ async fn live_minio_ping_and_roundtrip() {
         .await
         .expect("delete_objects");
     assert!(del.errors.is_empty(), "{del:?}");
+}
+
+#[tokio::test]
+#[ignore = "需要真实 MinIO 实例及 FOUNDATIONX_OBJECTX_MINIO_* 环境变量"]
+async fn live_minio_ensure_bucket_metadata_and_conditional_put() {
+    let client = MinioClient::connect(env_config()).await.expect("connect");
+    let first = client.ensure_bucket().await.expect("首次 ensure_bucket");
+    let second = client.ensure_bucket().await.expect("二次 ensure_bucket");
+    assert!(
+        !second,
+        "已存在桶二次 ensure_bucket 必须返回 false (first={first})"
+    );
+
+    let key = unique_key("archive-meta.json");
+    let payload = Bytes::from_static(br#"{"symbol":"^GSPC"}"#);
+    let sha = objectx::s3::sha256_hex(&payload);
+    let options = UploadOptions::default()
+        .with_content_type("application/json")
+        .with_if_none_match("*")
+        .push_metadata("sha256", &sha)
+        .push_metadata("content_type", "application/json")
+        .push_metadata("artifact_kind", "quote_snapshot")
+        .push_metadata("provider_symbol", "^GSPC")
+        .push_metadata("request_id", "req-live-1")
+        .push_metadata("client_version", "0.1.0")
+        .push_metadata("created_at", "2026-12-08T00:00:00Z")
+        .push_metadata("schema_version", "1");
+
+    let put_meta = client
+        .put_object(&key, payload.clone(), &options)
+        .await
+        .expect("首次条件写应成功");
+    assert_eq!(put_meta.user_metadata("SHA256"), Some(sha.as_str()));
+    assert_eq!(
+        put_meta.user_metadata("artifact_kind"),
+        Some("quote_snapshot")
+    );
+
+    let head_meta = client.head_object(&key).await.expect("head_object");
+    for (k, v) in [
+        ("sha256", sha.as_str()),
+        ("content_type", "application/json"),
+        ("artifact_kind", "quote_snapshot"),
+        ("provider_symbol", "^GSPC"),
+        ("request_id", "req-live-1"),
+        ("client_version", "0.1.0"),
+        ("created_at", "2026-12-08T00:00:00Z"),
+        ("schema_version", "1"),
+    ] {
+        assert_eq!(head_meta.user_metadata(k), Some(v), "head_object 键 {k}");
+    }
+
+    let (get_meta, mut stream) = client
+        .get_object(&key, &DownloadOptions::default())
+        .await
+        .expect("get_object");
+    let mut got = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        got.extend_from_slice(&chunk.expect("chunk"));
+    }
+    assert_eq!(got, payload.as_ref());
+    assert_eq!(get_meta.user_metadata("sha256"), Some(sha.as_str()));
+    assert_eq!(get_meta.user_metadata("provider_symbol"), Some("^GSPC"));
+
+    let dup_err = client
+        .put_object(&key, payload, &options)
+        .await
+        .expect_err("重复条件写必须返回 412");
+    assert!(matches!(dup_err, S3Error::Backend { status: 412, .. }));
+    let existing = client.head_object(&key).await.expect("冲突后 head_object");
+    assert_eq!(existing.user_metadata("sha256"), Some(sha.as_str()));
+
+    client.delete_object(&key).await.expect("清理测试对象");
 }

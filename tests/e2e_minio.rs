@@ -37,8 +37,10 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "MinioClient::config"),
     ("fn", "MinioClient::connect"),
     ("fn", "MinioClient::connect_from_env"),
+    ("fn", "MinioClient::create_bucket"),
     ("fn", "MinioClient::delete_object"),
     ("fn", "MinioClient::delete_objects"),
+    ("fn", "MinioClient::ensure_bucket"),
     ("fn", "MinioClient::get_object"),
     ("fn", "MinioClient::get_object_bytes"),
     ("fn", "MinioClient::get_objects"),
@@ -249,6 +251,8 @@ async fn e2e_minio_client_full_offline_roundtrip() {
         ("HTTP/1.1 200 OK", ""),
         ("HTTP/1.1 200 OK", ""),
         ("HTTP/1.1 200 OK", ""),
+        ("HTTP/1.1 200 OK", ""),
+        ("HTTP/1.1 200 OK", ""),
         ("HTTP/1.1 200 OK", "abc"),
         ("HTTP/1.1 200 OK", "abc"),
         ("HTTP/1.1 200 OK", ""),
@@ -291,6 +295,8 @@ async fn e2e_minio_client_full_offline_roundtrip() {
     client.ping().await.expect("ping");
     assert!(ENV_TLS_CA_FILE.starts_with(ENV_PREFIX));
     assert!(client.bucket_exists().await.expect("bucket_exists"));
+    client.create_bucket().await.expect("create_bucket");
+    assert!(client.ensure_bucket().await.expect("ensure_bucket"));
     let health = client.health_check().await.expect("health_check");
     assert!(health.healthy);
 

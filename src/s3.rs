@@ -74,7 +74,7 @@
 //! | 类型 / 函数 | 用途 |
 //! | --- | --- |
 //! | [`S3Config`] / [`S3ConfigBuilder`] | 配置：`from_env` / `from_toml` / `validate` / `builder` / `effective_endpoint` |
-//! | [`S3Client`] | 客户端：`new`（同步）/ `connect`（异步）/ `ping` / `health_check` + 数据面方法 |
+//! | [`S3Client`] | 客户端：`new`（同步）/ `connect`（异步）/ `ping` / `health_check` / `bucket_exists` / `create_bucket` / `ensure_bucket` + 数据面方法 |
 //! | [`S3Health`] | 健康检查结果：`healthy` / `endpoint` / `bucket` / `latency_ms` |
 //! | [`ObjectKey`] | 已校验的对象键（非空、无前导 `/`、无 `..`、无控制字符、≤ 1024 字节） |
 //! | [`ObjectMeta`] / [`UploadOptions`] / [`DownloadOptions`] | 对象元数据与读写选项 |
@@ -217,8 +217,14 @@ mod public_api_surface {
         assert!(is_s3_retryable(&S3Error::Connection("x".into())));
         assert!(backoff_delay(&default_retry_config(), 1).as_millis() > 0);
 
-        let meta = ObjectMeta::new("k").with_size(1);
+        let meta = ObjectMeta::new("k")
+            .with_size(1)
+            .insert_user_metadata("SHA256", "abc");
         assert_eq!(meta.size, 1);
+        assert_eq!(meta.user_metadata("sha256"), Some("abc"));
+        let _ = ObjectMeta::with_user_metadata;
+        let _ = S3Client::create_bucket;
+        let _ = S3Client::ensure_bucket;
         assert_eq!(MAX_OBJECT_KEY_BYTES, 1024);
         assert_eq!(MAX_ERROR_BODY_BYTES, 4096);
         assert_eq!(MAX_LIST_KEYS, 1_000);
