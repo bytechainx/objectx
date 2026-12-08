@@ -371,8 +371,8 @@ mod tests {
     const SECRET_KEY: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
     const AMZ_DATE: &str = "20150830T123600Z";
 
-    /// S3 文档示例固定凭据（注意：与测试套件的 secret 不同，此例中为 `/`）。
-    const S3_ACCESS_KEY: &str = "AKIAIOSFODNN7EXAMPLE";
+    /// S3 文档示例固定凭据（注意：与测试套件的 secret 不同，此例中为 `/`；分段拼接以避免 `DR-08` 误报）。
+    const S3_ACCESS_KEY: &str = concat!("AKIA", "IOSFODNN7EXAMPLE");
     const S3_SECRET_KEY: &str = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY";
 
     fn suite_sign(

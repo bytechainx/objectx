@@ -414,7 +414,7 @@ mod tests {
     fn valid_config() -> S3Config {
         S3Config::builder()
             .bucket("examplebucket")
-            .access_key_id("AKIAIOSFODNN7EXAMPLE")
+            .access_key_id("TEST_ACCESS_KEY_ID")
             .access_key_secret("secret")
             .build()
             .expect("测试配置必须有效")
@@ -657,7 +657,7 @@ mod tests {
     fn debug_redacts_secret_and_session_token() {
         let config = S3Config::builder()
             .bucket("examplebucket")
-            .access_key_id("AKIAIOSFODNN7EXAMPLE")
+            .access_key_id("TEST_ACCESS_KEY_ID")
             .access_key_secret("super-secret-key")
             .session_token("super-secret-token")
             .build()
@@ -667,7 +667,7 @@ mod tests {
         assert!(!rendered.contains("super-secret-key"), "{rendered}");
         assert!(!rendered.contains("super-secret-token"), "{rendered}");
         // Access Key ID 不是密钥，允许出现在 Debug 中（便于排障）。
-        assert!(rendered.contains("AKIAIOSFODNN7EXAMPLE"), "{rendered}");
+        assert!(rendered.contains("TEST_ACCESS_KEY_ID"), "{rendered}");
     }
 
     #[test]
@@ -676,7 +676,7 @@ mod tests {
             r#"
 bucket = "examplebucket"
 region = "eu-west-1"
-access_key_id = "AKIAIOSFODNN7EXAMPLE"
+access_key_id = "TEST_ACCESS_KEY_ID"
 force_path_style = true
 request_timeout_ms = 1500
 connect_timeout_ms = 200
@@ -764,7 +764,7 @@ endpoint = "https://minio.example.com:9000"
         assert!(S3Config::from_env().is_err(), "缺少必填项必须 fail-closed");
 
         std::env::set_var(ENV_BUCKET, "examplebucket");
-        std::env::set_var(ENV_ACCESS_KEY_ID, "AKIAIOSFODNN7EXAMPLE");
+        std::env::set_var(ENV_ACCESS_KEY_ID, "TEST_ACCESS_KEY_ID");
         std::env::set_var(ENV_ACCESS_KEY_SECRET, "secret-from-env");
         std::env::set_var(ENV_REGION, "ap-southeast-2");
         std::env::set_var(ENV_ENDPOINT, "https://minio.example.com:9000");
