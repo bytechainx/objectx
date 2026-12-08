@@ -22,11 +22,11 @@
 //! // AIDD: 瞬时错误码优先于状态码 | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §3 重试分类 | 结论=保留
 //! // AIDD: 不可达端点数据面 fail-closed | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §4 鉴权/连通语义 | 结论=保留
 //! // AIDD: 百分号编码与规范化 URI | 来源=AI | 复核=ZoneCNH/2026-09-22 | 依据=标准.md §2 编码规则 | 结论=保留
-//! // AIDD: MinioConfig Debug 不回显 access_key_secret | 来源=AI | 复核=待Owner复核/2026-12-04 | 依据=标准.md §4 凭据脱敏 | 结论=保留
-//! // AIDD: MinioConfig 非法数值/布尔环境变量 fail-closed | 来源=AI | 复核=待Owner复核/2026-12-04 | 依据=标准.md §2 配置加载语义 | 结论=保留
-//! // AIDD: MinioConfig::from_toml 拒绝凭据字段 | 来源=AI | 复核=待Owner复核/2026-12-04 | 依据=标准.md §4 凭据注入 | 结论=保留
-//! // AIDD: 批量删除非法 key 前置 fail-closed | 来源=AI | 复核=待Owner复核/2026-12-04 | 依据=标准.md §2 批量数据面约定 | 结论=保留
-//! // AIDD: OssPool 批量统计不双计 | 来源=AI | 复核=待Owner复核/2026-12-04 | 依据=标准.md §2 统计与连接池 | 结论=保留
+//! // AIDD: MinioConfig Debug 不回显 access_key_secret | 来源=AI | 复核=ZoneCNH/2026-12-05 | 依据=标准.md §4 凭据脱敏 | 结论=保留
+//! // AIDD: MinioConfig 非法数值/布尔环境变量 fail-closed | 来源=AI | 复核=ZoneCNH/2026-12-05 | 依据=标准.md §2 配置加载语义 | 结论=保留
+//! // AIDD: MinioConfig::from_toml 拒绝凭据字段 | 来源=AI | 复核=ZoneCNH/2026-12-05 | 依据=标准.md §4 凭据注入 | 结论=保留
+//! // AIDD: 批量删除非法 key 前置 fail-closed | 来源=AI | 复核=ZoneCNH/2026-12-05 | 依据=标准.md §2 批量数据面约定 | 结论=保留
+//! // AIDD: OssPool 批量统计不双计 | 来源=AI | 复核=ZoneCNH/2026-12-05 | 依据=标准.md §2 统计与连接池 | 结论=保留
 
 mod oss {
     use std::time::Duration;
