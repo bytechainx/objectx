@@ -2,7 +2,7 @@
 //!
 //! 典型用途是登记 `AbortMultipartUpload` 规则，让 OSS 服务端在分片上传发起
 //! 一段时间后自动清理未完成的分片，从而回收客户端崩溃/断网留下的孤儿分片
-//! 存储费用。客户端进程内的 [`MultipartOrphanAudit`]
+//! 存储费用。客户端进程内的 `MultipartOrphanAudit`
 //! 只覆盖本进程可观测的中断，不替代服务端 lifecycle。
 
 use reqwest::Method;
