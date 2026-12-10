@@ -56,7 +56,7 @@ impl OssClient {
     /// 批量删除：`DeleteMultipleObjects` 协议调用，键数超过
     /// [`MAX_DELETE_OBJECTS`] 时自动分块并合并结果。
     ///
-    /// key 在发起请求前统一校验，任一非法即整体返回 [`OssError::Config`]；
+    /// key 在发起请求前统一校验，任一非法即整体返回 [`crate::oss::OssError::Config`]；
     /// 空输入直接返回空结果。单个 chunk 的请求级失败返回 `Err`；chunk 内
     /// 逐键失败保留在 [`DeleteObjectsResult::errors`] 中。
     ///

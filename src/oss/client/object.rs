@@ -11,7 +11,7 @@ use super::{
 impl OssClient {
     /// 上传对象（含重试）。
     ///
-    /// `data` 必须整体驻留内存；大于 [`OssConfig::max_buffer_bytes`] 的对象
+    /// `data` 必须整体驻留内存；大于 [`crate::oss::OssConfig::max_buffer_bytes`] 的对象
     /// 请改用 [`OssClient::put_object_multipart`]。丢弃 `ETag` 与版本回执，
     /// 需要回执时用 [`OssClient::put_object_with`]。
     ///

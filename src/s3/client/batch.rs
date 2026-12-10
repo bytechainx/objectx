@@ -109,7 +109,7 @@ impl S3Client {
     ///
     /// # Errors
     ///
-    /// 当整批请求超时、XML 响应解析失败或网络/服务端异常时返回 [`S3Error`]。
+    /// 当整批请求超时、XML 响应解析失败或网络/服务端异常时返回 [`crate::s3::S3Error`]。
     pub async fn delete_objects(&self, keys: &[ObjectKey]) -> S3Result<DeleteObjectsResult> {
         let mut merged = DeleteObjectsResult::default();
         for chunk in keys.chunks(MAX_DELETE_OBJECTS) {
