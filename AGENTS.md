@@ -22,8 +22,13 @@ kernel/contracts 等私有 crate。
 ```text
 src/
 ├── lib.rs      # 入口：模块声明 + public_api_surface 测试
+├── minio.rs    # MinIO 后端公开门面
 ├── minio/
-│   └── mod.rs  # MinioConfig / MinioConfigBuilder / MinioClient（包装 s3 后端）
+│   ├── builder.rs            # MinioConfigBuilder 链式构造
+│   ├── client.rs             # MinioClient 委托 S3 客户端
+│   ├── config.rs             # MinioConfig、默认值与 TOML 装载
+│   ├── env.rs                # 环境变量常量与装载
+│   └── tests.rs              # 配置与客户端行为测试
 ├── oss/        # 原 ossx 全部实现
 │   ├── client.rs + client/   # OssClient 门面、endpoint/http/lifecycle/multipart/object/xml
 │   ├── config.rs + config/   # OssConfig 门面、builder/envvars/tomlfile
