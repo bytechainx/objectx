@@ -5,10 +5,6 @@
     clippy::unreachable,
     reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
-#![expect(
-    clippy::missing_assert_message,
-    reason = "E2E 分阶段测试辅助函数中的断言由阶段上下文提供语义"
-)]
 //! E2E（ossx）：离线走公开面 fail-closed 串；真连走 `#[ignore]` 对象往返。
 //!
 //! 与 `live_oss.rs`（拆条冒烟）不同：本文件是分层里的 **E2E** 路径。
@@ -708,7 +704,11 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("fn", "CredentialProvider::provider_name");
     hit("fn", "CredentialProvider::get_credentials");
     let provider = StaticCredentialProvider::new("id", "sec", None);
-    assert_eq!(provider.provider_name(), "static");
+    assert_eq!(
+        provider.provider_name(),
+        "static",
+        "静态凭据提供者应登记为 static"
+    );
     let creds = provider.get_credentials().await.expect("静态凭据恒 Ok");
     let _ = (
         &creds.access_key_id,
@@ -781,7 +781,11 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     // 对象键 / 元数据 / 选项类型访问器
     hit("type", "ObjectKey");
     hit("fn", "ObjectKey::as_str");
-    assert_eq!(ObjectKey::new("a/b").expect("合法 key").as_str(), "a/b");
+    assert_eq!(
+        ObjectKey::new("a/b").expect("合法 key").as_str(),
+        "a/b",
+        "对象键须保留路径分隔符"
+    );
     hit("type", "ObjectMeta");
     hit("fn", "ObjectMeta::with_size");
     hit("field", "ObjectMeta::size");
@@ -854,8 +858,8 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         let audits = orphan_client.multipart_orphan_audits();
         assert!(!audits.is_empty(), "abort 失败后必须登记 orphan 审计");
         for audit in &audits {
-            assert_eq!(audit.key(), "orphan-key");
-            assert_ne!(audit.upload_id(), "");
+            assert_eq!(audit.key(), "orphan-key", "孤儿上传审计须保留原对象键");
+            assert_ne!(audit.upload_id(), "", "孤儿上传审计须记录上传 ID");
         }
         hit("fn", "MultipartOrphanAudit::key");
         hit("fn", "MultipartOrphanAudit::upload_id");
@@ -887,15 +891,24 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         .expect("上传桩线程")
         .expect("上传桩应完成应答");
     let result: PutObjectOutput = result.expect("上传应返回回执");
-    assert_eq!(result.etag.as_deref(), Some("etag-e2e"));
-    assert_eq!(result.version_id.as_deref(), Some("v1"));
-    assert!(matches!(
-        conflict,
-        Err(OssError::Backend(message)) if message.contains(" status=409 Conflict ")
-    ));
+    assert_eq!(
+        result.etag.as_deref(),
+        Some("etag-e2e"),
+        "PUT 须返回响应中的 ETag"
+    );
+    assert_eq!(
+        result.version_id.as_deref(),
+        Some("v1"),
+        "PUT 须返回响应中的版本 ID"
+    );
+    assert!(
+        matches!(conflict, Err(OssError::Backend(message)) if message.contains(" status=409 Conflict ")),
+        "禁止覆盖时须返回携带 HTTP 409 的后端错误"
+    );
     assert_eq!(
         requests,
-        vec![("PUT /upload-key HTTP/1.1".to_owned(), true); 2]
+        vec![("PUT /upload-key HTTP/1.1".to_owned(), true); 2],
+        "首次写入与冲突写入都须向同一对象发送禁止覆盖请求"
     );
     hit("fn", "OssClient::put_object_with");
     hit("fn", "OssPool::put_object_with");
@@ -945,7 +958,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("fn", "OssClient::multipart_orphan_audits");
     hit("fn", "OssClient::orphan_audit_overflow_count");
     let _ = client.retry_config();
-    assert_ne!(client.config().bucket, "");
+    assert_ne!(client.config().bucket, "", "客户端构造后须保留 bucket 配置");
     let _ = client.multipart_orphan_audits();
     let _ = client.orphan_audit_overflow_count();
     hit("fn", "OssClient::new_with_retry");
@@ -961,9 +974,9 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("fn", "OssPool::config");
     hit("fn", "OssPool::retry_config");
     hit("fn", "OssPool::provider_name");
-    assert_ne!(pool.config().bucket, "");
+    assert_ne!(pool.config().bucket, "", "连接池构造后须保留 bucket 配置");
     let _ = pool.retry_config();
-    assert_eq!(pool.provider_name(), "static");
+    assert_eq!(pool.provider_name(), "static", "连接池应使用静态凭据提供者");
     hit("fn", "OssPool::new_with_retry");
     let _ = OssPool::new_with_retry(cfg.clone(), default_retry_config(), None)
         .expect("pool new_with_retry");
@@ -1031,7 +1044,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     };
     let _ = (&delete_result.deleted, &delete_result.errors);
     hit("const", "MAX_DELETE_OBJECTS");
-    assert_eq!(MAX_DELETE_OBJECTS, 1_000);
+    assert_eq!(MAX_DELETE_OBJECTS, 1_000, "单次 OSS 批量删除上限须符合协议");
 
     hit("fn", "OssClient::put_objects");
     let _ = client
@@ -1048,17 +1061,21 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("fn", "OssClient::delete_objects");
     let _ = client.delete_objects(&["k1", "k2"]).await;
     // 非法 key 在发请求前整体拒绝（fail-closed，不依赖网络）。
-    assert!(matches!(
-        client.delete_objects(&["../escape"]).await,
-        Err(OssError::Config(_))
-    ));
+    assert!(
+        matches!(
+            client.delete_objects(&["../escape"]).await,
+            Err(OssError::Config(_))
+        ),
+        "批量删除须在发送请求前拒绝遍历路径"
+    );
     assert_eq!(
         client
             .delete_objects(&[])
             .await
             .expect("空批量删除")
             .deleted,
-        Vec::<String>::new()
+        Vec::<String>::new(),
+        "空键列表应返回空删除结果"
     );
 
     hit("fn", "OssPool::put_object");
@@ -1132,16 +1149,20 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         for (id, name, _) in values {
             assert_eq!(
                 name.strip_prefix("FOUNDATIONX_OBJECTX_OSS_"),
-                id.strip_prefix("ENV_")
+                id.strip_prefix("ENV_"),
+                "{id} 的环境变量名须使用 OSS 前缀并与常量后缀一致"
             );
             hit("const", id);
         }
         let _env = StsEnvGuard::set(values.map(|(_, name, value)| (name, value)));
         let parsed = sts_config_from_env().expect("STS 环境配置应有效");
-        assert_eq!(parsed.endpoint, values[0].2);
-        assert_eq!(parsed.role_arn, values[1].2);
-        assert_eq!(parsed.role_session_name, values[2].2);
-        assert_eq!(parsed.duration_seconds, 900);
+        assert_eq!(parsed.endpoint, values[0].2, "STS 须从环境变量读取服务地址");
+        assert_eq!(parsed.role_arn, values[1].2, "STS 须从环境变量读取角色 ARN");
+        assert_eq!(
+            parsed.role_session_name, values[2].2,
+            "STS 须从环境变量读取会话名"
+        );
+        assert_eq!(parsed.duration_seconds, 900, "STS 须从环境变量读取会话时长");
         hit("fn", "sts_config_from_env");
     }
 
@@ -1182,8 +1203,16 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         },
     )
     .expect("sts provider 构造不联网");
-    assert_eq!(sts_provider.provider_name(), "sts-assume-role");
-    assert_eq!(sts_provider.cached_ttl_seconds().await, None);
+    assert_eq!(
+        sts_provider.provider_name(),
+        "sts-assume-role",
+        "STS 凭据提供者须标识 AssumeRole"
+    );
+    assert_eq!(
+        sts_provider.cached_ttl_seconds().await,
+        None,
+        "首次获取凭据前应没有缓存 TTL"
+    );
 
     hit("type", "LifecycleRule");
     hit("field", "LifecycleRule::id");
@@ -1203,9 +1232,17 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         rule.expiration_days,
         rule.abort_multipart_upload_days,
     );
-    assert_eq!(rule.status, LifecycleStatus::Enabled);
+    assert_eq!(
+        rule.status,
+        LifecycleStatus::Enabled,
+        "生命周期规则须保留已启用状态"
+    );
     let disabled = LifecycleStatus::Disabled;
-    assert_ne!(disabled, LifecycleStatus::Enabled);
+    assert_ne!(
+        disabled,
+        LifecycleStatus::Enabled,
+        "禁用的生命周期状态须可与启用状态区分"
+    );
 
     // bucket lifecycle 数据面在不可达端点下 fail-closed（真实调用触达函数体）
     hit("fn", "OssClient::put_bucket_lifecycle");

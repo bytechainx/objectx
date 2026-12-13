@@ -5,10 +5,6 @@
     clippy::unreachable,
     reason = "集成测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
-#![expect(
-    clippy::missing_assert_message,
-    reason = "E2E 分阶段测试辅助函数中的断言由阶段上下文提供语义"
-)]
 //! E2E（s3x）：在**本地 HTTP 桩**上端到端执行全部公开接口。
 //!
 //! 对齐对象是 `cargo +nightly public-api --simplified` 导出的完整公开面：
@@ -337,7 +333,6 @@ fn assert_manifest_wellformed() {
     assert!(!seen.is_empty(), "清单不得为空");
 }
 
-#[expect(clippy::print_stderr, reason = "E2E 覆盖汇总输出到标准错误")]
 fn assert_coverage_complete() {
     let declared: BTreeSet<(&str, &str)> = E2E_MANIFEST.iter().copied().collect();
     let executed = cover::executed();
@@ -353,10 +348,10 @@ fn assert_coverage_complete() {
         "以下 {} 条执行未登记在清单：{ghost:?}",
         ghost.len()
     );
-    eprintln!(
-        "E2E 覆盖：{}/{} 条公开条目全部执行（s3x / 离线桩，≠ AWS PASS）",
-        executed.len(),
-        declared.len()
+    tracing::info!(
+        executed = executed.len(),
+        declared = declared.len(),
+        "S3 离线桩已覆盖清单中的全部公开条目"
     );
 }
 
@@ -418,63 +413,101 @@ fn phase_constants() {
         assert!(value.starts_with(ENV_PREFIX), "{id} 必须带前缀");
     }
     hit("const", "DEFAULT_REGION");
-    assert_eq!(DEFAULT_REGION, "us-east-1");
+    assert_eq!(
+        DEFAULT_REGION, "us-east-1",
+        "缺省区域须保持 AWS S3 的默认区域"
+    );
     hit("const", "DEFAULT_REQUEST_TIMEOUT_MS");
-    assert_eq!(DEFAULT_REQUEST_TIMEOUT_MS, 30_000);
+    assert_eq!(DEFAULT_REQUEST_TIMEOUT_MS, 30_000, "默认请求超时须为 30 秒");
     hit("const", "DEFAULT_CONNECT_TIMEOUT_MS");
-    assert_eq!(DEFAULT_CONNECT_TIMEOUT_MS, 5_000);
+    assert_eq!(DEFAULT_CONNECT_TIMEOUT_MS, 5_000, "默认连接超时须为 5 秒");
     hit("const", "DEFAULT_MAX_RETRIES");
-    assert_eq!(DEFAULT_MAX_RETRIES, 3);
+    assert_eq!(DEFAULT_MAX_RETRIES, 3, "默认重试次数须为 3");
     hit("const", "DEFAULT_MAX_IN_FLIGHT");
-    assert_eq!(DEFAULT_MAX_IN_FLIGHT, 64);
+    assert_eq!(DEFAULT_MAX_IN_FLIGHT, 64, "默认并发请求上限须为 64");
     hit("const", "DEFAULT_USER_AGENT");
-    assert!(DEFAULT_USER_AGENT.starts_with("objectx-s3/"));
+    assert!(
+        DEFAULT_USER_AGENT.starts_with("objectx-s3/"),
+        "默认 User-Agent 须标识 objectx 的 S3 后端"
+    );
     hit("const", "HARD_MAX_REQUEST_TIMEOUT_MS");
-    assert_eq!(HARD_MAX_REQUEST_TIMEOUT_MS, 600_000);
+    assert_eq!(
+        HARD_MAX_REQUEST_TIMEOUT_MS, 600_000,
+        "请求超时硬上限须为 10 分钟"
+    );
     hit("const", "HARD_MAX_CONNECT_TIMEOUT_MS");
-    assert_eq!(HARD_MAX_CONNECT_TIMEOUT_MS, 60_000);
+    assert_eq!(
+        HARD_MAX_CONNECT_TIMEOUT_MS, 60_000,
+        "连接超时硬上限须为 1 分钟"
+    );
     hit("const", "HARD_MAX_RETRIES");
-    assert_eq!(HARD_MAX_RETRIES, 10);
+    assert_eq!(HARD_MAX_RETRIES, 10, "重试次数硬上限须为 10");
     hit("const", "HARD_MAX_IN_FLIGHT");
-    assert_eq!(HARD_MAX_IN_FLIGHT, 1_024);
+    assert_eq!(HARD_MAX_IN_FLIGHT, 1_024, "并发请求硬上限须为 1024");
     hit("const", "MIN_BUCKET_NAME_LEN");
-    assert_eq!(MIN_BUCKET_NAME_LEN, 3);
+    assert_eq!(MIN_BUCKET_NAME_LEN, 3, "bucket 名至少需要 3 个字符");
     hit("const", "MAX_BUCKET_NAME_LEN");
-    assert_eq!(MAX_BUCKET_NAME_LEN, 63);
+    assert_eq!(MAX_BUCKET_NAME_LEN, 63, "bucket 名最多允许 63 个字符");
     hit("const", "MAX_OBJECT_KEY_BYTES");
-    assert_eq!(MAX_OBJECT_KEY_BYTES, 1024);
+    assert_eq!(
+        MAX_OBJECT_KEY_BYTES, 1024,
+        "对象键的协议上限按 UTF-8 字节计"
+    );
     hit("const", "MAX_ERROR_BODY_BYTES");
-    assert_eq!(MAX_ERROR_BODY_BYTES, 4096);
+    assert_eq!(MAX_ERROR_BODY_BYTES, 4096, "错误响应体的读取上限须为 4 KiB");
     hit("const", "MAX_ERROR_MESSAGE_CHARS");
-    assert_eq!(MAX_ERROR_MESSAGE_CHARS, 512);
+    assert_eq!(MAX_ERROR_MESSAGE_CHARS, 512, "错误消息截断须以字符计");
     hit("const", "MAX_LIST_KEYS");
-    assert_eq!(MAX_LIST_KEYS, 1_000);
+    assert_eq!(MAX_LIST_KEYS, 1_000, "单页列表上限须符合 S3 协议");
     hit("const", "HARD_MAX_PRESIGN_EXPIRES_SECS");
-    assert_eq!(HARD_MAX_PRESIGN_EXPIRES_SECS, 604_800);
+    assert_eq!(
+        HARD_MAX_PRESIGN_EXPIRES_SECS, 604_800,
+        "SigV4 预签名有效期上限须为 7 天"
+    );
     hit("const", "PRESIGN_SIGNED_HEADERS");
-    assert_eq!(PRESIGN_SIGNED_HEADERS, "host");
+    assert_eq!(PRESIGN_SIGNED_HEADERS, "host", "预签名须将 Host 纳入签名");
     hit("const", "ALGORITHM");
-    assert_eq!(ALGORITHM, "AWS4-HMAC-SHA256");
+    assert_eq!(
+        ALGORITHM, "AWS4-HMAC-SHA256",
+        "签名算法标识须符合 SigV4 协议"
+    );
     hit("const", "TERMINATOR");
-    assert_eq!(TERMINATOR, "aws4_request");
+    assert_eq!(
+        TERMINATOR, "aws4_request",
+        "签名凭据范围须以 aws4_request 结尾"
+    );
     hit("const", "S3_SERVICE");
-    assert_eq!(S3_SERVICE, "s3");
+    assert_eq!(S3_SERVICE, "s3", "签名凭据范围的服务名须为 s3");
     hit("const", "UNSIGNED_PAYLOAD");
-    assert_eq!(UNSIGNED_PAYLOAD, "UNSIGNED-PAYLOAD");
+    assert_eq!(
+        UNSIGNED_PAYLOAD, "UNSIGNED-PAYLOAD",
+        "未签名请求体标记须符合 S3 协议"
+    );
     hit("const", "EMPTY_PAYLOAD_SHA256");
-    assert_eq!(EMPTY_PAYLOAD_SHA256, sha256_hex(b""));
+    assert_eq!(
+        EMPTY_PAYLOAD_SHA256,
+        sha256_hex(b""),
+        "空请求体摘要须与 SHA-256 实算值一致"
+    );
     hit("const", "MAX_RETRY_ATTEMPTS");
-    assert_eq!(MAX_RETRY_ATTEMPTS, 10);
+    assert_eq!(MAX_RETRY_ATTEMPTS, 10, "重试策略的尝试次数硬上限须为 10");
     hit("const", "DEFAULT_MAX_ATTEMPTS");
-    assert_eq!(DEFAULT_MAX_ATTEMPTS, 3);
+    assert_eq!(DEFAULT_MAX_ATTEMPTS, 3, "重试策略默认最多尝试 3 次");
     hit("const", "DEFAULT_BASE_DELAY_MS");
-    assert_eq!(DEFAULT_BASE_DELAY_MS, 100);
+    assert_eq!(
+        DEFAULT_BASE_DELAY_MS, 100,
+        "重试策略默认基础延时须为 100 毫秒"
+    );
     hit("const", "DEFAULT_MAX_DELAY_MS");
-    assert_eq!(DEFAULT_MAX_DELAY_MS, 5_000);
+    assert_eq!(DEFAULT_MAX_DELAY_MS, 5_000, "重试策略默认最大延时须为 5 秒");
     hit("const", "DEFAULT_JITTER_RATIO");
-    assert_eq!(DEFAULT_JITTER_RATIO.to_bits(), 0.2_f64.to_bits());
+    assert_eq!(
+        DEFAULT_JITTER_RATIO.to_bits(),
+        0.2_f64.to_bits(),
+        "重试策略默认抖动比例须为 20%"
+    );
     hit("const", "HARD_MAX_DELAY_MS");
-    assert_eq!(HARD_MAX_DELAY_MS, 60_000);
+    assert_eq!(HARD_MAX_DELAY_MS, 60_000, "重试策略延时硬上限须为 1 分钟");
 }
 
 fn phase_errors() {
@@ -506,23 +539,33 @@ fn phase_errors() {
             code,
             message,
         } => {
-            assert_eq!(*status, 503);
-            assert_eq!(code.as_deref(), Some("SlowDown"));
-            assert_eq!(message, "slow");
+            assert_eq!(*status, 503, "错误分类须保留远端 HTTP 状态码");
+            assert_eq!(
+                code.as_deref(),
+                Some("SlowDown"),
+                "后端错误须保留用于分类的 S3 错误码"
+            );
+            assert_eq!(message, "slow", "后端错误须保留响应中的消息");
         }
         _ => panic!("必须是 Backend"),
     }
     hit("fn", "S3Error::is_retryable");
-    assert!(backend.is_retryable());
-    assert!(connection.is_retryable());
-    assert!(timeout.is_retryable());
-    assert!(io.is_retryable());
-    assert!(!config.is_retryable());
-    assert!(!serialization.is_retryable());
-    assert!(!unsupported.is_retryable());
-    assert!(!invalid.is_retryable());
+    assert!(backend.is_retryable(), "HTTP 503 SlowDown 应可重试");
+    assert!(connection.is_retryable(), "连接错误应可重试");
+    assert!(timeout.is_retryable(), "超时错误应可重试");
+    assert!(io.is_retryable(), "I/O 错误应可重试");
+    assert!(!config.is_retryable(), "重试无法修复配置错误");
+    assert!(!serialization.is_retryable(), "重试无法修复序列化错误");
+    assert!(
+        !unsupported.is_retryable(),
+        "重试无法使服务支持不兼容的操作"
+    );
+    assert!(!invalid.is_retryable(), "重试无法使非法对象键变为有效");
     hit("fn", "is_s3_retryable");
-    assert!(is_s3_retryable(&backend));
+    assert!(
+        is_s3_retryable(&backend),
+        "公开重试判断函数须识别可重试的后端错误"
+    );
     let _: S3Result<()> = Err(config);
 }
 
@@ -531,7 +574,7 @@ fn phase_value_types() {
     hit("fn", "ObjectKey::new");
     let key = ObjectKey::new("e2e/a.txt").expect("合法键");
     hit("fn", "ObjectKey::as_str");
-    assert_eq!(key.as_str(), "e2e/a.txt");
+    assert_eq!(key.as_str(), "e2e/a.txt", "对象键须保留完整路径");
 
     hit("type", "ObjectMeta");
     hit("fn", "ObjectMeta::new");
@@ -551,7 +594,11 @@ fn phase_value_types() {
         .with_content_type("text/plain")
         .with_user_metadata(initial_meta)
         .insert_user_metadata("SHA256", "deadbeef");
-    assert_eq!(meta.user_metadata("sha256"), Some("deadbeef"));
+    assert_eq!(
+        meta.user_metadata("sha256"),
+        Some("deadbeef"),
+        "应按字段名读取用户元数据"
+    );
     let ObjectMeta {
         key: meta_key,
         size,
@@ -566,14 +613,23 @@ fn phase_value_types() {
     hit("field", "ObjectMeta::last_modified");
     hit("field", "ObjectMeta::content_type");
     hit("field", "ObjectMeta::user_metadata");
-    assert_eq!(meta_key, "k");
-    assert_eq!(size, 3);
-    assert_eq!(etag.as_deref(), Some("etag"));
-    assert_eq!(last_modified.as_deref(), Some("now"));
-    assert_eq!(content_type.as_deref(), Some("text/plain"));
+    assert_eq!(meta_key, "k", "对象元数据须保留对象键");
+    assert_eq!(size, 3, "对象元数据须保留字节数");
+    assert_eq!(etag.as_deref(), Some("etag"), "对象元数据须保留 ETag");
+    assert_eq!(
+        last_modified.as_deref(),
+        Some("now"),
+        "对象元数据须保留最后修改时间"
+    );
+    assert_eq!(
+        content_type.as_deref(),
+        Some("text/plain"),
+        "对象元数据须保留 Content-Type"
+    );
     assert_eq!(
         user_metadata.get("artifact_kind").map(String::as_str),
-        Some("daily_bar")
+        Some("daily_bar"),
+        "对象元数据须保留 artifact_kind 字段"
     );
 
     hit("type", "UploadOptions");
@@ -601,21 +657,41 @@ fn phase_value_types() {
     hit("field", "UploadOptions::storage_class");
     hit("field", "UploadOptions::if_none_match");
     hit("field", "UploadOptions::if_match");
-    assert_eq!(up_ct.as_deref(), Some("text/csv"));
-    assert_eq!(metadata.as_ref().map(Vec::len), Some(2));
-    assert_eq!(storage_class.as_deref(), Some("STANDARD"));
-    assert_eq!(if_none_match.as_deref(), Some("*"));
-    assert!(if_match.is_none());
+    assert_eq!(
+        up_ct.as_deref(),
+        Some("text/csv"),
+        "上传参数须保留显式 Content-Type"
+    );
+    assert_eq!(
+        metadata.as_ref().map(Vec::len),
+        Some(2),
+        "上传参数须保留两条用户元数据"
+    );
+    assert_eq!(
+        storage_class.as_deref(),
+        Some("STANDARD"),
+        "上传参数须保留存储类别"
+    );
+    assert_eq!(
+        if_none_match.as_deref(),
+        Some("*"),
+        "上传参数须保留 If-None-Match 通配符"
+    );
+    assert!(if_match.is_none(), "仅指定 If-None-Match 时应没有 If-Match");
     let _ = UploadOptions::default().with_if_match("\"etag\"");
 
     hit("type", "DownloadOptions");
     hit("fn", "DownloadOptions::with_range");
     let download = DownloadOptions::with_range(0, 1);
     hit("fn", "DownloadOptions::range_header");
-    assert_eq!(download.range_header().as_deref(), Some("bytes=0-1"));
+    assert_eq!(
+        download.range_header().as_deref(),
+        Some("bytes=0-1"),
+        "下载字节范围须编码为 HTTP Range 值"
+    );
     let DownloadOptions { range } = download;
     hit("field", "DownloadOptions::range");
-    assert_eq!(range, Some((0, 1)));
+    assert_eq!(range, Some((0, 1)), "下载参数须保留字节范围的起止位置");
 
     hit("type", "RetryConfig");
     hit("fn", "RetryConfig::new");
@@ -636,10 +712,14 @@ fn phase_value_types() {
     hit("field", "RetryConfig::base_delay_ms");
     hit("field", "RetryConfig::max_delay_ms");
     hit("field", "RetryConfig::jitter_ratio");
-    assert_eq!(max_attempts, 2);
-    assert_eq!(base_delay_ms, 10);
-    assert_eq!(max_delay_ms, 20);
-    assert_eq!(jitter_ratio.to_bits(), 0.0_f64.to_bits());
+    assert_eq!(max_attempts, 2, "重试配置须保留最大尝试次数");
+    assert_eq!(base_delay_ms, 10, "重试配置须保留基础延时");
+    assert_eq!(max_delay_ms, 20, "重试配置须保留最大延时");
+    assert_eq!(
+        jitter_ratio.to_bits(),
+        0.0_f64.to_bits(),
+        "重试配置须支持关闭抖动"
+    );
 
     hit("type", "PresignOptions");
     hit("fn", "PresignOptions::get");
@@ -656,9 +736,9 @@ fn phase_value_types() {
     hit("field", "PresignOptions::method");
     hit("field", "PresignOptions::expires_in_secs");
     hit("field", "PresignOptions::now");
-    assert_eq!(method, "GET");
-    assert_eq!(expires_in_secs, 60);
-    assert_eq!(now_field, Some(now));
+    assert_eq!(method, "GET", "预签名参数须保留 GET 方法");
+    assert_eq!(expires_in_secs, 60, "预签名参数须保留 60 秒有效期");
+    assert_eq!(now_field, Some(now), "预签名参数须保留用于确定性签名的时刻");
 
     hit("type", "ByteStream");
     hit("fn", "byte_stream_from_bytes");
@@ -718,11 +798,24 @@ fn phase_config() {
     hit("fn", "S3Config::object_url");
     hit("fn", "S3Config::service");
     let key = ObjectKey::new("k").expect("合法键");
-    assert_ne!(built.effective_endpoint(), "");
-    assert!(!built.endpoint_is_plain_http());
-    assert!(built.bucket_url().contains("examplebucket"));
-    assert!(built.object_url(&key).contains("/k"));
-    assert_eq!(built.service(), S3_SERVICE);
+    assert_ne!(
+        built.effective_endpoint(),
+        "",
+        "显式配置须生成有效的服务地址"
+    );
+    assert!(
+        !built.endpoint_is_plain_http(),
+        "HTTPS 地址不可被识别为明文 HTTP"
+    );
+    assert!(
+        built.bucket_url().contains("examplebucket"),
+        "bucket URL 须包含配置的 bucket"
+    );
+    assert!(
+        built.object_url(&key).contains("/k"),
+        "对象 URL 须包含对象键路径"
+    );
+    assert_eq!(built.service(), S3_SERVICE, "S3 配置须提供用于签名的服务名");
 
     let S3Config {
         endpoint,
@@ -754,30 +847,40 @@ fn phase_config() {
     hit("field", "S3Config::max_in_flight");
     hit("field", "S3Config::user_agent");
     hit("field", "S3Config::tls_ca_file");
-    assert!(tls_ca_file.is_none());
-    assert!(endpoint.is_some());
-    assert_eq!(region, "eu-west-1");
-    assert_eq!(bucket, "examplebucket");
-    assert_eq!(access_key_id, "AKID");
-    assert_eq!(access_key_secret, "SECRET");
-    assert_eq!(session_token.as_deref(), Some("TOKEN"));
-    assert!(force_path_style);
-    assert!(allow_unsigned_payload_over_http);
-    assert_eq!(request_timeout_ms, 400);
-    assert_eq!(connect_timeout_ms, 200);
-    assert_eq!(max_retries, 1);
-    assert_eq!(max_in_flight, 4);
-    assert_eq!(user_agent, "s3x-e2e");
+    assert!(tls_ca_file.is_none(), "未设置自定义 CA 时应留空");
+    assert!(endpoint.is_some(), "配置须保留显式 endpoint");
+    assert_eq!(region, "eu-west-1", "配置须保留签名区域");
+    assert_eq!(bucket, "examplebucket", "配置须保留目标 bucket");
+    assert_eq!(access_key_id, "AKID", "配置须保留显式访问密钥 ID");
+    assert_eq!(access_key_secret, "SECRET", "配置须保留显式访问密钥");
+    assert_eq!(
+        session_token.as_deref(),
+        Some("TOKEN"),
+        "配置须保留临时会话令牌"
+    );
+    assert!(force_path_style, "配置须保留路径式寻址选项");
+    assert!(
+        allow_unsigned_payload_over_http,
+        "配置须保留明文 HTTP 未签名载荷的显式许可"
+    );
+    assert_eq!(request_timeout_ms, 400, "请求超时须保留毫秒配置值");
+    assert_eq!(connect_timeout_ms, 200, "连接超时须保留毫秒配置值");
+    assert_eq!(max_retries, 1, "配置须保留重试次数上限");
+    assert_eq!(max_in_flight, 4, "配置须保留并发上限");
+    assert_eq!(user_agent, "s3x-e2e", "配置须保留自定义 User-Agent");
 
     hit("fn", "S3Config::from_toml");
     let toml = S3Config::from_toml(
         "bucket = \"examplebucket\"\nregion = \"us-east-1\"\naccess_key_id = \"AKID\"\n",
     )
     .expect("不含 secret 的 TOML 必须可解析");
-    assert_eq!(toml.bucket, "examplebucket");
+    assert_eq!(toml.bucket, "examplebucket", "TOML 加载须保留 bucket 配置");
     let secret_err =
         S3Config::from_toml("access_key_secret = \"x\"\n").expect_err("TOML 必须拒凭据");
-    assert!(matches!(secret_err, S3Error::Config(_)));
+    assert!(
+        matches!(secret_err, S3Error::Config(_)),
+        "TOML 包含密钥字段时须返回配置错误"
+    );
 }
 
 fn phase_env_and_connect() {
@@ -815,7 +918,10 @@ fn phase_env_and_connect() {
     std::env::set_var(ENV_USER_AGENT, "s3x-e2e-env");
     hit("fn", "S3Config::from_env");
     let from_env = S3Config::from_env().expect("环境变量配置必须成功");
-    assert_eq!(from_env.bucket, "examplebucket");
+    assert_eq!(
+        from_env.bucket, "examplebucket",
+        "环境变量加载须读取目标 bucket"
+    );
     for (key, old) in previous {
         match old {
             Some(value) => std::env::set_var(&key, value),
@@ -828,10 +934,18 @@ fn phase_env_and_connect() {
 
 fn phase_sign_presign_xml(config: &S3Config, key: &ObjectKey) {
     hit("fn", "percent_encode");
-    assert_eq!(percent_encode("a b", true), "a%20b");
+    assert_eq!(
+        percent_encode("a b", true),
+        "a%20b",
+        "SigV4 百分号编码须把空格编码为 %20"
+    );
     hit("fn", "sha256_hex");
     hit("fn", "hmac_sha256");
-    assert_eq!(hmac_sha256(b"k", b"m").len(), 32);
+    assert_eq!(
+        hmac_sha256(b"k", b"m").len(),
+        32,
+        "HMAC-SHA256 输出长度须为 32 字节"
+    );
     hit("fn", "signing_key");
     assert_eq!(
         signing_key(
@@ -841,16 +955,25 @@ fn phase_sign_presign_xml(config: &S3Config, key: &ObjectKey) {
             "s3"
         )
         .len(),
-        32
+        32,
+        "SigV4 派生签名密钥须为 32 字节"
     );
     hit("fn", "date_stamp");
-    assert_eq!(date_stamp("20150830T123600Z"), "20150830");
+    assert_eq!(
+        date_stamp("20150830T123600Z"),
+        "20150830",
+        "SigV4 日期戳须取时间戳的 UTC 日期部分"
+    );
     hit("fn", "canonical_query_string");
-    assert_ne!(canonical_query_string(&[("b", "2"), ("a", "1")]), "");
+    assert_ne!(
+        canonical_query_string(&[("b", "2"), ("a", "1")]),
+        "",
+        "非空查询参数须生成规范查询字符串"
+    );
     hit("fn", "canonical_headers");
     let (block, signed) = canonical_headers(&[("Host", "s3.amazonaws.com")]);
-    assert!(block.contains("host:"));
-    assert_eq!(signed, "host");
+    assert!(block.contains("host:"), "规范请求头块须包含 Host");
+    assert_eq!(signed, "host", "已签名请求头列表须包含 Host");
     hit("fn", "canonical_request");
     hit("type", "CanonicalRequest");
     let cr = canonical_request(
@@ -866,22 +989,33 @@ fn phase_sign_presign_xml(config: &S3Config, key: &ObjectKey) {
     } = cr;
     hit("field", "CanonicalRequest::canonical_request");
     hit("field", "CanonicalRequest::signed_headers");
-    assert!(cr_text.contains("GET"));
-    assert_eq!(signed_headers, "host");
+    assert!(cr_text.contains("GET"), "规范请求须包含 HTTP 方法");
+    assert_eq!(signed_headers, "host", "规范请求须返回参与签名的请求头列表");
     hit("fn", "credential_scope");
     hit("fn", "string_to_sign");
     let scope = credential_scope("20150830", "us-east-1", S3_SERVICE);
     let sts = string_to_sign("20150830T123600Z", &scope, &cr_text);
-    assert!(sts.starts_with(ALGORITHM));
+    assert!(
+        sts.starts_with(ALGORITHM),
+        "待签名字符串须以 SigV4 算法名开头"
+    );
     hit("fn", "authorization_header");
     assert!(
         authorization_header("AKID", "20150830", "us-east-1", S3_SERVICE, "host", "00")
-            .contains("Signature=")
+            .contains("Signature="),
+        "Authorization 请求头须包含签名参数"
     );
     hit("fn", "canonical_uri_for_key");
-    assert_eq!(canonical_uri_for_key(key), "/e2e/a.txt");
+    assert_eq!(
+        canonical_uri_for_key(key),
+        "/e2e/a.txt",
+        "规范 URI 须保留对象键的路径分隔符"
+    );
     hit("fn", "aws_endpoint_for_region");
-    assert!(aws_endpoint_for_region("us-east-1").contains("amazonaws.com"));
+    assert!(
+        aws_endpoint_for_region("us-east-1").contains("amazonaws.com"),
+        "标准 AWS 区域须解析为 AWS 服务域名"
+    );
 
     hit("type", "SignRequest");
     let req = SignRequest {
@@ -906,7 +1040,7 @@ fn phase_sign_presign_xml(config: &S3Config, key: &ObjectKey) {
     hit("field", "SignRequest::service");
     hit("field", "SignRequest::access_key_id");
     hit("field", "SignRequest::secret_access_key");
-    assert_eq!(req.method, "GET");
+    assert_eq!(req.method, "GET", "待签名请求须保留 GET 方法");
     hit("fn", "sign_request");
     hit("type", "Signature");
     let Signature {
@@ -923,12 +1057,22 @@ fn phase_sign_presign_xml(config: &S3Config, key: &ObjectKey) {
     hit("field", "Signature::string_to_sign");
     hit("field", "Signature::signature");
     hit("field", "Signature::credential_scope");
-    assert!(authorization.contains("AWS4-HMAC-SHA256"));
-    assert_ne!(canonical_request, "");
-    assert_eq!(sig_headers, "host");
-    assert_ne!(string_to_sign, "");
-    assert_eq!(signature.len(), 64);
-    assert!(credential_scope.contains("s3"));
+    assert!(
+        authorization.contains("AWS4-HMAC-SHA256"),
+        "Authorization 请求头须标识 SigV4 算法"
+    );
+    assert_ne!(canonical_request, "", "签名结果须携带用于核对的规范请求");
+    assert_eq!(sig_headers, "host", "签名结果须列出参与签名的 Host 头");
+    assert_ne!(string_to_sign, "", "签名结果须携带待签名字符串");
+    assert_eq!(
+        signature.len(),
+        64,
+        "SHA-256 签名须编码为 64 位十六进制字符"
+    );
+    assert!(
+        credential_scope.contains("s3"),
+        "签名凭据范围须包含服务名 s3"
+    );
 
     hit("fn", "presign_get");
     hit("fn", "presign_put");
@@ -936,14 +1080,27 @@ fn phase_sign_presign_xml(config: &S3Config, key: &ObjectKey) {
     let get = presign_get(config, key, 60).expect("HTTPS 预签名 GET");
     let put = presign_put(config, key, 60).expect("HTTPS 预签名 PUT");
     let custom = presign_url(config, key, &PresignOptions::get(90)).expect("presign_url");
-    assert!(get.contains("X-Amz-Signature="));
-    assert!(put.contains("X-Amz-Algorithm="));
-    assert!(custom.contains("X-Amz-Expires="));
+    assert!(
+        get.contains("X-Amz-Signature="),
+        "GET 预签名 URL 须带上签名参数"
+    );
+    assert!(
+        put.contains("X-Amz-Algorithm="),
+        "PUT 预签名 URL 须带上算法参数"
+    );
+    assert!(
+        custom.contains("X-Amz-Expires="),
+        "自定义方法的预签名 URL 须带上有效期参数"
+    );
 
     hit("fn", "parse_error_code_message");
     let parsed =
         parse_error_code_message("<Error><Code>NoSuchKey</Code><Message>gone</Message></Error>");
-    assert_eq!(parsed, Some(("NoSuchKey".into(), "gone".into())));
+    assert_eq!(
+        parsed,
+        Some(("NoSuchKey".into(), "gone".into())),
+        "S3 错误 XML 须保留错误码和消息"
+    );
     hit("fn", "parse_list_objects_v2");
     hit("type", "ListObjectsResult");
     let list = parse_list_objects_v2(
@@ -963,14 +1120,25 @@ fn phase_sign_presign_xml(config: &S3Config, key: &ObjectKey) {
     hit("field", "ListObjectsResult::next_continuation_token");
     hit("field", "ListObjectsResult::keys");
     hit("field", "ListObjectsResult::common_prefixes");
-    assert!(is_truncated);
-    assert_eq!(next_continuation_token.as_deref(), Some("n"));
-    assert_eq!(keys.len(), 1);
-    assert_eq!(common_prefixes, vec!["p/".to_owned()]);
+    assert!(is_truncated, "列表 XML 须标识仍有下一页");
+    assert_eq!(
+        next_continuation_token.as_deref(),
+        Some("n"),
+        "列表 XML 须保留下一页令牌"
+    );
+    assert_eq!(keys.len(), 1, "列表 XML 须返回桩响应中的对象");
+    assert_eq!(
+        common_prefixes,
+        vec!["p/".to_owned()],
+        "列表 XML 须保留公共前缀"
+    );
 
     hit("fn", "build_delete_objects_body");
     let body = build_delete_objects_body(std::slice::from_ref(key));
-    assert!(body.contains(key.as_str()));
+    assert!(
+        body.contains(key.as_str()),
+        "批量删除请求体须包含待删除对象键"
+    );
     hit("fn", "parse_delete_objects");
     hit("type", "DeleteObjectsResult");
     hit("type", "DeleteError");
@@ -982,7 +1150,11 @@ fn phase_sign_presign_xml(config: &S3Config, key: &ObjectKey) {
     let objectx::s3::DeleteObjectsResult { deleted, errors } = deleted;
     hit("field", "DeleteObjectsResult::deleted");
     hit("field", "DeleteObjectsResult::errors");
-    assert_eq!(deleted, vec!["a".to_owned()]);
+    assert_eq!(
+        deleted,
+        vec!["a".to_owned()],
+        "批量删除响应须保留成功键列表"
+    );
     let objectx::s3::DeleteError {
         key: err_key,
         code,
@@ -991,23 +1163,26 @@ fn phase_sign_presign_xml(config: &S3Config, key: &ObjectKey) {
     hit("field", "DeleteError::key");
     hit("field", "DeleteError::code");
     hit("field", "DeleteError::message");
-    assert_eq!(err_key, "b");
-    assert_eq!(code, "AccessDenied");
-    assert_eq!(message, "no");
+    assert_eq!(err_key, "b", "批量删除错误须能关联回失败对象键");
+    assert_eq!(code, "AccessDenied", "批量删除错误须保留逐键错误码");
+    assert_eq!(message, "no", "批量删除错误须保留逐键错误消息");
 }
 
 async fn phase_retry() {
     hit("fn", "default_retry_config");
     let retry = default_retry_config();
     hit("fn", "backoff_delay");
-    assert!(backoff_delay(&retry, 1).as_millis() > 0);
+    assert!(
+        backoff_delay(&retry, 1).as_millis() > 0,
+        "首次重试须等待正数毫秒"
+    );
     hit("fn", "with_retry");
     let ok = with_retry(&RetryConfig::new(1, 1), "e2e", || async {
         Ok::<_, S3Error>(7)
     })
     .await
     .expect("with_retry 成功");
-    assert_eq!(ok, 7);
+    assert_eq!(ok, 7, "显式策略的重试包装须返回成功值");
     hit("fn", "with_retry_deadline");
     let ok = with_retry_deadline(
         &RetryConfig::new(1, 1),
@@ -1017,7 +1192,7 @@ async fn phase_retry() {
     )
     .await
     .expect("with_retry_deadline 成功");
-    assert_eq!(ok, 8);
+    assert_eq!(ok, 8, "带截止时间的重试包装须返回成功值");
 }
 
 async fn phase_client(endpoint: &str) {
@@ -1072,17 +1247,27 @@ async fn phase_client(endpoint: &str) {
     }
 
     hit("fn", "S3Client::config");
-    assert_eq!(client.config().bucket, "examplebucket");
+    assert_eq!(
+        client.config().bucket,
+        "examplebucket",
+        "客户端构造后须保留 bucket 配置"
+    );
     let key = ObjectKey::new("e2e/a.txt").expect("合法键");
 
     hit("fn", "S3Client::ping");
     client.ping().await.expect("桩 HEAD ping");
     hit("fn", "S3Client::bucket_exists");
-    assert!(client.bucket_exists().await.expect("桩 bucket_exists"));
+    assert!(
+        client.bucket_exists().await.expect("桩 bucket_exists"),
+        "HEAD bucket 收到成功响应时须识别 bucket 已存在"
+    );
     hit("fn", "S3Client::create_bucket");
     client.create_bucket().await.expect("桩 create_bucket");
     hit("fn", "S3Client::ensure_bucket");
-    assert!(client.ensure_bucket().await.expect("桩 ensure_bucket"));
+    assert!(
+        client.ensure_bucket().await.expect("桩 ensure_bucket"),
+        "桶由 ensure_bucket 创建时须返回 true"
+    );
     hit("fn", "S3Client::health_check");
     hit("type", "S3Health");
     let health = client.health_check().await.expect("桩 health");
@@ -1096,9 +1281,9 @@ async fn phase_client(endpoint: &str) {
     hit("field", "S3Health::endpoint");
     hit("field", "S3Health::bucket");
     hit("field", "S3Health::latency_ms");
-    assert!(healthy);
-    assert!(health_ep.contains("127.0.0.1"));
-    assert_eq!(bucket, "examplebucket");
+    assert!(healthy, "健康检查须接受桩的成功响应");
+    assert!(health_ep.contains("127.0.0.1"), "健康检查须报告回环桩地址");
+    assert_eq!(bucket, "examplebucket", "健康检查须报告目标 bucket");
     let _ = latency_ms;
 
     hit("fn", "S3Client::put_object");
@@ -1121,29 +1306,33 @@ async fn phase_client(endpoint: &str) {
         .get_object(&key, &DownloadOptions::default())
         .await
         .expect("get");
-    assert_eq!(meta.key, key.as_str());
+    assert_eq!(meta.key, key.as_str(), "GET 返回的元数据须保留请求对象键");
     while let Some(chunk) = stream.next().await {
         chunk.expect("流块");
     }
     hit("fn", "S3Client::get_object_bytes");
     let bytes = client.get_object_bytes(&key).await.expect("get bytes");
-    assert_eq!(&bytes[..], b"payload");
+    assert_eq!(&bytes[..], b"payload", "GET 须返回桩提供的对象内容");
     hit("fn", "S3Client::head_object");
     let headed = client.head_object(&key).await.expect("head");
-    assert_eq!(headed.key, key.as_str());
+    assert_eq!(
+        headed.key,
+        key.as_str(),
+        "HEAD 返回的元数据须保留请求对象键"
+    );
     hit("fn", "S3Client::list_objects_v2");
     let page = client
         .list_objects_v2(Some("e2e/"), None, Some(10))
         .await
         .expect("list");
-    assert!(!page.is_truncated);
+    assert!(!page.is_truncated, "空列表响应应为最后一页");
     hit("fn", "S3Client::delete_object");
     client.delete_object(&key).await.expect("delete");
 
     // ── 批量面：扇出 put/get + 协议级 delete_objects ──
     hit("type", "BatchItem");
     hit("const", "MAX_DELETE_OBJECTS");
-    assert_eq!(MAX_DELETE_OBJECTS, 1_000);
+    assert_eq!(MAX_DELETE_OBJECTS, 1_000, "单次 S3 批量删除上限须符合协议");
     let batch_key = ObjectKey::new("e2e/b.txt").expect("合法键");
     let items = [
         (key.clone(), Bytes::from_static(b"one")),
@@ -1151,7 +1340,7 @@ async fn phase_client(endpoint: &str) {
     ];
     hit("fn", "S3Client::put_objects");
     let puts = client.put_objects(&items, &UploadOptions::default()).await;
-    assert_eq!(puts.len(), 2);
+    assert_eq!(puts.len(), 2, "两项批量写入须分别返回结果");
     for item in &puts {
         hit("field", "BatchItem::key");
         hit("field", "BatchItem::result");
@@ -1165,10 +1354,10 @@ async fn phase_client(endpoint: &str) {
             &DownloadOptions::default(),
         )
         .await;
-    assert_eq!(gets.len(), 2);
+    assert_eq!(gets.len(), 2, "两项批量下载须分别返回结果");
     for item in &gets {
         let (_, bytes) = item.result.as_ref().expect("批量 get 必须成功");
-        assert_eq!(&bytes[..], b"payload");
+        assert_eq!(&bytes[..], b"payload", "每项批量下载须返回桩提供的内容");
     }
     hit("fn", "S3Client::delete_objects");
     let deleted = client
@@ -1177,7 +1366,7 @@ async fn phase_client(endpoint: &str) {
         .expect("delete_objects");
     hit("field", "DeleteObjectsResult::deleted");
     hit("field", "DeleteObjectsResult::errors");
-    assert_eq!(deleted.deleted.len(), 2);
+    assert_eq!(deleted.deleted.len(), 2, "批量删除须保留两个成功删除项");
     assert!(
         deleted.errors.is_empty(),
         "批量删除错误列表必须为空: {:?}",
@@ -1187,7 +1376,10 @@ async fn phase_client(endpoint: &str) {
         .delete_objects(&[])
         .await
         .expect("空批量删除不发请求");
-    assert!(empty.deleted.is_empty() && empty.errors.is_empty());
+    assert!(
+        empty.deleted.is_empty() && empty.errors.is_empty(),
+        "空键列表应同时返回空删除列表与空错误列表"
+    );
 
     let Err(inverted) = client
         .get_object(&key, &DownloadOptions::with_range(8, 1))
@@ -1195,12 +1387,18 @@ async fn phase_client(endpoint: &str) {
     else {
         panic!("倒序 range 必须本地失败");
     };
-    assert!(matches!(inverted, S3Error::Config(_)));
+    assert!(
+        matches!(inverted, S3Error::Config(_)),
+        "下载范围起点大于终点时须返回配置错误"
+    );
     let zero = client
         .list_objects_v2(None, None, Some(0))
         .await
         .expect_err("max_keys=0 必须本地失败");
-    assert!(matches!(zero, S3Error::Config(_)));
+    assert!(
+        matches!(zero, S3Error::Config(_)),
+        "列表请求的 max_keys 为零时须返回配置错误"
+    );
 }
 
 #[tokio::test]
