@@ -13,15 +13,15 @@
 # 未维护依赖（unmaintained）：保持默认告警；本工作区的例外见各仓 `ignore`
 # 具体项见下方按仓追加的 ignore 段
 #
-# 书面例外（依据组织基线 `security.md` §7 R-SEC-008：高危漏洞阻断合并，
-# 除非书面例外 + 期限）：
-#   RUSTSEC-2026-0543 — chrono 停维护（公告：所有版本受影响）
-#     引入路径：本仓直接依赖 `chrono`（签名/预签名时间戳）
-#     上游状态：公告建议迁移 jiff/time；无可用替代版本
-#     复查触发：本仓完成 chrono→jiff/time 迁移时重评并解除本例外。
-#     消除期限：2026-12-31（届时未消除则按 R-SEC-008 续期并重记）。
+# Owner @ZoneCNH 于 2026-12-14 批准按 security.md §7 R-SEC-008 书面续期，原消除期限为 2026-12-31。
+# RUSTSEC-2026-0543 涉及 chrono 全部版本停维护，目前没有修补版本。
+# objectx 直接依赖 chrono 处理 OSS/STS、S3 签名与预签名时间。
+# PresignOptions.now 和 PresignOptions::at 暴露 DateTime<Utc>，移除需先批准公开 API 迁移。
+# 仅接受该停维护公告的限期风险，其他公告照常检查，保留签名向量与过期回归。
+# 复查触发条件为出现修补版本、新风险公告、公开 API 迁移获批或 chrono 移除。
+# 新消除期限为 2027-03-31，提前消除即删除本例外，到期不得自动顺延。
 ignore = [
-    { id = "RUSTSEC-2026-0543", reason = "chrono 停维护；本仓直接依赖，上游无安全升级（No safe upgrade available）。书面例外，待迁移 jiff/time 后解除。" },
+    { id = "RUSTSEC-2026-0543", reason = "R-SEC-008 书面续期至 2027-03-31。chrono 停维护且无修补版本，objectx 签名时间及公开 PresignOptions API 仍依赖该库，迁移完成即移除此项。" },
 ]
 
 [licenses]
