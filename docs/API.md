@@ -125,7 +125,7 @@ client.put_object(&ObjectKey::new("dir/object.txt")?, Bytes::from_static(b"hi"),
   `Debug` 输出与错误消息均不回显（有回归测试锁定）；
 - `oss` 远程 endpoint 强制 HTTPS，HTTP 仅允许 loopback 开发端点；
 - `s3` 明文 HTTP 上的 `UNSIGNED-PAYLOAD` 默认拒绝，需显式放行；
-- 所有资源上界（对象大小、缓冲、并发、错误体）在构建期校验并 clamp 到 `HARD_MAX_*`；
+- `oss` 对象大小和缓冲、各后端的并发和错误体上界见[标准](标准.md#3-资源治理)；
 - 重试只发生在可安全重放的瞬时错误上，鉴权/权限失败立即返回。
 
 ## 能力边界
@@ -140,3 +140,10 @@ client.put_object(&ObjectKey::new("dir/object.txt")?, Bytes::from_static(b"hi"),
   `max_buffer_bytes` 相互独立；TB 级对象走流式路径。
 - `minio` 复用 `s3` 协议实现，仅提供 MinIO 形态默认值与独立配置面；S3 兼容网关的
   通用接入仍走 `s3` 后端 + `force_path_style`。
+- `s3` / `minio` 的 `put_object_stream` 始终发送一次 `PutObject`。显式长度作为
+  `Content-Length` 传递，客户端没有 5 GiB 阈值或自动分片，超限由后端判定。
+  `MultipartUpload` 的创建、上传分片、完成和中止只在 `oss` 后端提供。
+- `s3` / `minio` 原样返回条件写的 HTTP 412。调用方需读回并校验 SHA-256，才能区分
+  同内容重放与异内容冲突。每个客户端使用一个 endpoint，可在收到成功的响应头前按策略
+  重试 `GET`。响应流中断会将读取错误交给调用方，切换 endpoint 和按 `Range` 续读由
+  调用方控制，拼接时仍需校验对象身份和内容。
