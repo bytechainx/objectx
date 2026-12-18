@@ -1,4 +1,9 @@
-//! 对象存储数据面类型：对象键、元数据、上传/下载选项与字节流别名。
+//! 对象存储数据面类型，包括可携带版本 ID 的响应元数据。
+
+// [INPUT]: 依赖 S3 错误类型与字节流原语。
+// [OUTPUT]: 定义对象键、普通与版本化元数据、读写选项和字节流。
+// [POS]: S3 与 MinIO 共享的数据面类型。
+// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 use std::collections::{btree_map::Entry, BTreeMap};
 use std::fmt;
@@ -167,6 +172,15 @@ impl ObjectMeta {
             .get(&key.to_ascii_lowercase())
             .map(String::as_str)
     }
+}
+
+/// 对象操作的元数据与服务端返回的版本 ID。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VersionedObjectMeta {
+    /// 对象元数据。
+    pub object: ObjectMeta,
+    /// 有效的 `x-amz-version-id` 响应头。上传响应未提供有效版本 ID 时为 `None`。
+    pub version_id: Option<String>,
 }
 
 /// 上传选项。

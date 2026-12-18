@@ -21,6 +21,11 @@
 //!   cargo test --test e2e_s3 -- --test-threads=1
 //! ```
 
+// [INPUT]: 依赖公开 S3 API 与本地 HTTP 响应夹具。
+// [OUTPUT]: 覆盖 S3 公开面，包括写入版本回执与固定版本读回。
+// [POS]: S3 公开 API 的离线端到端清单和测试。
+// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -102,6 +107,9 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "ObjectMeta::with_last_modified"),
     ("fn", "ObjectMeta::with_size"),
     ("fn", "ObjectMeta::with_user_metadata"),
+    ("type", "VersionedObjectMeta"),
+    ("field", "VersionedObjectMeta::object"),
+    ("field", "VersionedObjectMeta::version_id"),
     ("type", "PresignOptions"),
     ("field", "PresignOptions::expires_in_secs"),
     ("field", "PresignOptions::method"),
@@ -129,14 +137,19 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "S3Client::ensure_bucket"),
     ("fn", "S3Client::get_object"),
     ("fn", "S3Client::get_object_bytes"),
+    ("fn", "S3Client::get_object_version"),
+    ("fn", "S3Client::get_object_version_bytes"),
     ("fn", "S3Client::get_objects"),
     ("fn", "S3Client::head_object"),
+    ("fn", "S3Client::head_object_version"),
     ("fn", "S3Client::health_check"),
     ("fn", "S3Client::list_objects_v2"),
     ("fn", "S3Client::new"),
     ("fn", "S3Client::ping"),
     ("fn", "S3Client::put_object"),
     ("fn", "S3Client::put_object_stream"),
+    ("fn", "S3Client::put_object_stream_versioned"),
+    ("fn", "S3Client::put_object_versioned"),
     ("fn", "S3Client::put_objects"),
     ("type", "S3Config"),
     ("field", "S3Config::access_key_id"),
@@ -365,7 +378,10 @@ const DELETE_RESULT: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\
 <Deleted><Key>e2e/b.txt</Key></Deleted>\
 </DeleteResult>";
 
-fn serve_ok(bodies: Vec<&'static str>) -> (String, std::thread::JoinHandle<()>) {
+fn serve_ok(
+    bodies: Vec<&'static str>,
+    extra_headers: &'static str,
+) -> (String, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("绑定本地端口必须成功");
     let addr = listener.local_addr().expect("读取本地地址");
     let handle = std::thread::spawn(move || {
@@ -377,7 +393,7 @@ fn serve_ok(bodies: Vec<&'static str>) -> (String, std::thread::JoinHandle<()>) 
             let mut buffer = [0_u8; 16384];
             let _ = stream.read(&mut buffer);
             let response = format!(
-                "HTTP/1.1 200 OK\r\netag: \"e2e\"\r\ncontent-length: {}\r\ncontent-type: text/plain\r\nconnection: close\r\n\r\n{body}",
+                "HTTP/1.1 200 OK\r\netag: \"e2e\"\r\ncontent-length: {}\r\ncontent-type: text/plain\r\n{extra_headers}connection: close\r\n\r\n{body}",
                 body.len()
             );
             let _ = stream.write_all(response.as_bytes());
@@ -1195,8 +1211,8 @@ async fn phase_retry() {
     assert_eq!(ok, 8, "带截止时间的重试包装须返回成功值");
 }
 
-async fn phase_client(endpoint: &str) {
-    let config = S3Config::builder()
+fn offline_config(endpoint: &str) -> S3Config {
+    S3Config::builder()
         .endpoint(endpoint)
         .region("us-east-1")
         .bucket("examplebucket")
@@ -1208,7 +1224,11 @@ async fn phase_client(endpoint: &str) {
         .request_timeout(Duration::from_millis(800))
         .connect_timeout(Some(Duration::from_millis(400)))
         .build()
-        .expect("桩服务配置");
+        .expect("桩服务配置")
+}
+
+async fn phase_client(endpoint: &str) {
+    let config = offline_config(endpoint);
     hit("type", "S3Client");
     hit("fn", "S3Client::new");
     let client = S3Client::new(config.clone()).expect("new");
@@ -1401,6 +1421,81 @@ async fn phase_client(endpoint: &str) {
     );
 }
 
+async fn phase_versioned_client() {
+    let (endpoint, handle) = serve_ok(vec!["", "", "v1", "v1", ""], "x-amz-version-id: v1\r\n");
+    let client = S3Client::new(offline_config(&endpoint)).expect("本地客户端");
+    let key = ObjectKey::new("e2e/versioned").expect("合法键");
+    let body = Bytes::from_static(b"v1");
+    let options = UploadOptions::default();
+
+    hit("fn", "S3Client::put_object_versioned");
+    let put = client
+        .put_object_versioned(&key, body.clone(), &options)
+        .await
+        .expect("上传");
+    hit("type", "VersionedObjectMeta");
+    hit("field", "VersionedObjectMeta::object");
+    hit("field", "VersionedObjectMeta::version_id");
+    assert_eq!(put.object.size, 2, "版本化上传返回对象大小应为 2");
+    assert_eq!(
+        put.version_id.as_deref(),
+        Some("v1"),
+        "版本化上传应回传响应头版本 ID"
+    );
+
+    hit("fn", "S3Client::put_object_stream_versioned");
+    let streamed = client
+        .put_object_stream_versioned(
+            &key,
+            byte_stream_from_bytes(body.clone()),
+            &options,
+            Some(2),
+        )
+        .await
+        .expect("流式上传");
+    assert_eq!(streamed, put, "流式与整块版本化上传元数据应一致");
+
+    hit("fn", "S3Client::get_object_version");
+    let (meta, mut stream) = client
+        .get_object_version(&key, "v1", &DownloadOptions::default())
+        .await
+        .expect("固定版本流");
+    assert_eq!(
+        meta.version_id.as_deref(),
+        Some("v1"),
+        "固定版本流式读取应返回对应版本 ID"
+    );
+    let mut contents = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        contents.extend_from_slice(&chunk.expect("读取响应块"));
+    }
+    assert_eq!(contents, body, "固定版本流式读取内容应与写入一致");
+
+    hit("fn", "S3Client::get_object_version_bytes");
+    let (meta, contents) = client
+        .get_object_version_bytes(&key, "v1")
+        .await
+        .expect("固定版本字节");
+    assert_eq!(
+        meta.version_id.as_deref(),
+        Some("v1"),
+        "固定版本整块读取应返回对应版本 ID"
+    );
+    assert_eq!(contents, body, "固定版本整块读取内容应与写入一致");
+
+    hit("fn", "S3Client::head_object_version");
+    let head = client
+        .head_object_version(&key, "v1")
+        .await
+        .expect("固定版本 HEAD");
+    assert_eq!(
+        head.version_id.as_deref(),
+        Some("v1"),
+        "固定版本 HEAD 应返回对应版本 ID"
+    );
+    handle.join().expect("本地 HTTP 桩");
+}
+
 #[tokio::test]
 async fn e2e_public_api_offline_roundtrip() {
     assert_manifest_wellformed();
@@ -1422,26 +1517,30 @@ async fn e2e_public_api_offline_roundtrip() {
     phase_retry().await;
     // 扇出请求并发到达，桩按 accept 顺序应答：put/get 槽位统一回 `payload`
     // （PUT 忽略响应体，GET 需要它）；delete_objects 是串行最后一个请求。
-    let (endpoint, handle) = serve_ok(vec![
+    let (endpoint, handle) = serve_ok(
+        vec![
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "payload",
+            "payload",
+            "",
+            EMPTY_LIST,
+            "",
+            "payload",
+            "payload",
+            "payload",
+            "payload",
+            DELETE_RESULT,
+        ],
         "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "",
-        "payload",
-        "payload",
-        "",
-        EMPTY_LIST,
-        "",
-        "payload",
-        "payload",
-        "payload",
-        "payload",
-        DELETE_RESULT,
-    ]);
+    );
     phase_client(&endpoint).await;
     let _ = handle.join();
+    phase_versioned_client().await;
     assert_coverage_complete();
 }

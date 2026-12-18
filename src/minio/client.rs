@@ -1,7 +1,7 @@
 //! `MinioClient` 客户端与 S3 数据面委托。
 
 // [INPUT]: 依赖 MinioConfig 与 S3Client 提供连接及存储操作。
-// [OUTPUT]: 导出 MinioClient。
+// [OUTPUT]: 导出 MinioClient，提供写入版本回执与固定版本读回。
 // [POS]: MinIO 客户端的唯一包装层，复用 S3 的协议实现。
 // [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
@@ -9,7 +9,7 @@ use bytes::Bytes;
 
 use crate::s3::{
     BatchItem, ByteStream, DeleteObjectsResult, DownloadOptions, ListObjectsResult, ObjectKey,
-    ObjectMeta, S3Client, S3Config, S3Health, S3Result, UploadOptions,
+    ObjectMeta, S3Client, S3Config, S3Health, S3Result, UploadOptions, VersionedObjectMeta,
 };
 
 use super::MinioConfig;
@@ -138,6 +138,20 @@ impl MinioClient {
         self.inner.put_object(key, body, options).await
     }
 
+    /// 上传内存对象并返回响应版本 ID。语义同 [`S3Client::put_object_versioned`]。
+    ///
+    /// # Errors
+    ///
+    /// 请求头非法、网络异常或服务端拒绝时返回 [`S3Error`](crate::s3::S3Error)。
+    pub async fn put_object_versioned(
+        &self,
+        key: &ObjectKey,
+        body: Bytes,
+        options: &UploadOptions,
+    ) -> S3Result<VersionedObjectMeta> {
+        self.inner.put_object_versioned(key, body, options).await
+    }
+
     /// 流式上传。语义同 [`S3Client::put_object_stream`]。
     ///
     /// # Errors
@@ -155,6 +169,23 @@ impl MinioClient {
             .await
     }
 
+    /// 流式上传并返回响应版本 ID。语义同 [`S3Client::put_object_stream_versioned`]。
+    ///
+    /// # Errors
+    ///
+    /// 协议配置不支持、网络异常或服务端拒绝时返回 [`S3Error`](crate::s3::S3Error)。
+    pub async fn put_object_stream_versioned(
+        &self,
+        key: &ObjectKey,
+        stream: ByteStream,
+        options: &UploadOptions,
+        content_length: Option<u64>,
+    ) -> S3Result<VersionedObjectMeta> {
+        self.inner
+            .put_object_stream_versioned(key, stream, options, content_length)
+            .await
+    }
+
     /// 下载对象。语义同 [`S3Client::get_object`]。
     ///
     /// # Errors
@@ -166,6 +197,35 @@ impl MinioClient {
         options: &DownloadOptions,
     ) -> S3Result<(ObjectMeta, ByteStream)> {
         self.inner.get_object(key, options).await
+    }
+
+    /// 下载指定版本的字节流与元数据。语义同 [`S3Client::get_object_version`]。
+    ///
+    /// # Errors
+    ///
+    /// 版本 ID 非法、响应版本无法确认、指定版本不存在或请求失败时返回 [`S3Error`](crate::s3::S3Error)。
+    pub async fn get_object_version(
+        &self,
+        key: &ObjectKey,
+        version_id: &str,
+        options: &DownloadOptions,
+    ) -> S3Result<(VersionedObjectMeta, ByteStream)> {
+        self.inner
+            .get_object_version(key, version_id, options)
+            .await
+    }
+
+    /// 下载指定版本的全部字节与元数据。语义同 [`S3Client::get_object_version_bytes`]。
+    ///
+    /// # Errors
+    ///
+    /// 版本 ID 非法、响应版本无法确认、指定版本不存在或传输失败时返回 [`S3Error`](crate::s3::S3Error)。
+    pub async fn get_object_version_bytes(
+        &self,
+        key: &ObjectKey,
+        version_id: &str,
+    ) -> S3Result<(VersionedObjectMeta, Bytes)> {
+        self.inner.get_object_version_bytes(key, version_id).await
     }
 
     /// 下载并读完全部字节。语义同 [`S3Client::get_object_bytes`]。
@@ -193,6 +253,19 @@ impl MinioClient {
     /// 对象不存在、鉴权失败、超时或网络异常时返回 [`S3Error`](crate::s3::S3Error)。
     pub async fn head_object(&self, key: &ObjectKey) -> S3Result<ObjectMeta> {
         self.inner.head_object(key).await
+    }
+
+    /// 读取指定版本的元数据。语义同 [`S3Client::head_object_version`]。
+    ///
+    /// # Errors
+    ///
+    /// 版本 ID 非法、响应版本无法确认、指定版本不存在或请求失败时返回 [`S3Error`](crate::s3::S3Error)。
+    pub async fn head_object_version(
+        &self,
+        key: &ObjectKey,
+        version_id: &str,
+    ) -> S3Result<VersionedObjectMeta> {
+        self.inner.head_object_version(key, version_id).await
     }
 
     /// 分页列举。语义同 [`S3Client::list_objects_v2`]。

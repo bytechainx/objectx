@@ -13,6 +13,9 @@
 //!   临时链接，有效期自动收敛到 1 秒 ~ 7 天。
 //! - **数据面**：[`S3Client`] 提供 `put_object` / `put_object_stream` / `get_object`
 //!   / `get_object_bytes` / `delete_object` / `head_object` / `list_objects_v2`。
+//!   版本化上传通过 [`S3Client::put_object_versioned`] 或 [`S3Client::put_object_stream_versioned`]
+//!   返回版本 ID，可用于 [`S3Client::get_object_version`]、[`S3Client::get_object_version_bytes`]
+//!   与 [`S3Client::head_object_version`] 固定读回。
 //! - **寻址风格**：默认 virtual-hosted（`{bucket}.{endpoint}/{key}`，与 AWS 一致），
 //!   [`S3Config::force_path_style`] 可切换为 path-style（`{endpoint}/{bucket}/{key}`），
 //!   用于带点号的桶名或 `MinIO` / Ceph 等自建网关。
@@ -77,7 +80,7 @@
 //! | [`S3Client`] | 客户端：`new`（同步）/ `connect`（异步）/ `ping` / `health_check` / `bucket_exists` / `create_bucket` / `ensure_bucket` + 数据面方法 |
 //! | [`S3Health`] | 健康检查结果：`healthy` / `endpoint` / `bucket` / `latency_ms` |
 //! | [`ObjectKey`] | 已校验的对象键（非空、无前导 `/`、无 `..`、无控制字符、≤ 1024 字节） |
-//! | [`ObjectMeta`] / [`UploadOptions`] / [`DownloadOptions`] | 对象元数据与读写选项 |
+//! | [`ObjectMeta`] / [`VersionedObjectMeta`] / [`UploadOptions`] / [`DownloadOptions`] | 对象元数据、版本回执与读写选项 |
 //! | [`ByteStream`] / [`byte_stream_from_bytes`] | 下载流类型与内存流构造 |
 //! | [`presign_get`] / [`presign_put`] / [`presign_url`] / [`PresignOptions`] | 预签名 URL |
 //! | [`S3Error`] / [`S3Result`] | 错误类型与 `Result` 别名 |
@@ -92,6 +95,11 @@
 //! 环境变量前缀为 `FOUNDATIONX_OBJECTX_S3_`，可用常量（如 [`ENV_BUCKET`]）
 //! 避免硬编码字符串。`access_key_secret` 与 `session_token` 只能经环境变量或
 //! [`S3ConfigBuilder`] 注入。
+
+// [INPUT]: 依赖 s3/ 子模块提供配置、签名、客户端和数据面类型。
+// [OUTPUT]: 导出 S3 后端 API，包括固定版本读回及版本化响应元数据。
+// [POS]: S3 后端公开入口，供外部调用方与 MinIO 后端使用。
+// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 
 #![cfg_attr(
     test,
@@ -147,7 +155,7 @@ pub use sign::{
 };
 pub use types::{
     byte_stream_from_bytes, BatchItem, ByteStream, DownloadOptions, ObjectKey, ObjectMeta,
-    UploadOptions, MAX_OBJECT_KEY_BYTES,
+    UploadOptions, VersionedObjectMeta, MAX_OBJECT_KEY_BYTES,
 };
 pub use xml::{
     build_delete_objects_body, parse_delete_objects, parse_error_code_message,

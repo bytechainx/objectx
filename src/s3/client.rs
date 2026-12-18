@@ -20,6 +20,11 @@
 //!   响应处理完毕才释放。[`S3Client::get_object`] 返回的字节流会**继续持有**该许可
 //!   （见 [`guarded_body_stream`]），因此流未被消费完或未被丢弃之前，不会让出并发额度。
 
+// [INPUT]: 依赖 S3 配置、签名、重试与数据面类型。
+// [OUTPUT]: 定义 S3Client、共享请求描述、版本参数与响应头处理。
+// [POS]: S3 客户端门面，供单对象与批量数据面共享 HTTP 逻辑。
+// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+
 use std::collections::{btree_map::Entry, BTreeMap};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -104,6 +109,20 @@ impl RequestSpec {
     fn with_query(mut self, query: Vec<(String, String)>) -> Self {
         self.query = query;
         self
+    }
+
+    fn with_version_id(mut self, version_id: Option<&str>) -> S3Result<Self> {
+        if let Some(version_id) = version_id {
+            if !valid_version_id(version_id) {
+                return Err(S3Error::Config(
+                    "version_id 不能为空或包含空白、控制字符".to_owned(),
+                ));
+            }
+            // 查询参数保留原值，由 SigV4 查询串编码器统一处理签名与 URL。
+            self.query
+                .push(("versionId".to_owned(), version_id.to_owned()));
+        }
+        Ok(self)
     }
 
     fn with_headers(mut self, headers: Vec<(String, String)>) -> Self {
@@ -319,6 +338,37 @@ fn etag_header_value(headers: &HeaderMap) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
+/// 版本 ID 是不透明值，校验时保留原样。
+fn valid_version_id(value: &str) -> bool {
+    !value.is_empty()
+        && !value
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+}
+
+/// 只接受单个有效的版本响应头，防止把歧义值用作固定版本查询。
+fn version_id_header_value(headers: &HeaderMap) -> Option<String> {
+    let mut values = headers.get_all("x-amz-version-id").iter();
+    let value = std::str::from_utf8(values.next()?.as_bytes()).ok()?;
+    if values.next().is_some() || !valid_version_id(value) {
+        return None;
+    }
+    Some(value.to_owned())
+}
+
+/// 固定版本读回必须由服务端确认版本，以防端点忽略查询参数。
+fn require_response_version(headers: &HeaderMap, requested: &str) -> S3Result<String> {
+    let received = version_id_header_value(headers).ok_or_else(|| {
+        S3Error::Serialization("固定版本读取缺少有效的 x-amz-version-id 响应头".to_owned())
+    })?;
+    if received != requested {
+        return Err(S3Error::Serialization(
+            "x-amz-version-id 响应头与请求的 version_id 不一致".to_owned(),
+        ));
+    }
+    Ok(received)
+}
+
 /// 把传输层错误映射为连接/超时错误（不回显 URL 与凭据）。
 fn map_transport_error(error: &reqwest::Error) -> S3Error {
     if error.is_timeout() {
@@ -404,6 +454,25 @@ mod tests {
     // `HeaderValue` 仅测试用到，故导入写在测试模块内（避免非测试构建 unused import）。
     use crate::s3::types::{DownloadOptions, UploadOptions};
     use reqwest::header::HeaderValue;
+
+    #[test]
+    fn version_id_header_is_opaque_and_rejects_invalid_values() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(version_id_header_value(&headers), None);
+        for value in ["v+/=%", "版本", "null"] {
+            headers.insert(
+                "x-amz-version-id",
+                HeaderValue::from_bytes(value.as_bytes()).unwrap(),
+            );
+            assert_eq!(version_id_header_value(&headers).as_deref(), Some(value));
+        }
+        headers.append("x-amz-version-id", HeaderValue::from_static("duplicate"));
+        assert_eq!(version_id_header_value(&headers), None);
+        for value in [b"".as_slice(), b" \t", b" a", b"a b", b"a\tb", b"\xff"] {
+            headers.insert("x-amz-version-id", HeaderValue::from_bytes(value).unwrap());
+            assert_eq!(version_id_header_value(&headers), None, "{value:?}");
+        }
+    }
 
     fn config(bucket: &str) -> S3Config {
         S3Config::builder()
@@ -548,6 +617,42 @@ mod tests {
             request.url().query(),
             Some("encoding-type=url&list-type=2&prefix=a%20b%2F")
         );
+    }
+
+    #[test]
+    fn version_query_is_encoded_sorted_and_signed() {
+        let config = config("examplebucket");
+        let canonical_query =
+            "response-content-type=text%2Fplain&versionId=v1%2B%2F%3D%25%26%3F%23%E7%89%88&z=last";
+        for method in [Method::GET, Method::HEAD] {
+            let spec = RequestSpec::new(method, &config, Some("object"))
+                .with_query(vec![
+                    ("z".to_owned(), "last".to_owned()),
+                    ("response-content-type".to_owned(), "text/plain".to_owned()),
+                ])
+                .with_version_id(Some("v1+/=%&?#版"))
+                .unwrap();
+            let request = build(&spec, &config, None);
+            assert_eq!(request.url().query(), Some(canonical_query));
+            let date = request.headers()["x-amz-date"].to_str().unwrap();
+            let payload = sign::EMPTY_PAYLOAD_SHA256;
+            let signed_headers = "host;x-amz-content-sha256;x-amz-date";
+            let canonical = format!(
+                "{method}\n/object\n{canonical_query}\nhost:examplebucket.s3.us-east-1.amazonaws.com\nx-amz-content-sha256:{payload}\nx-amz-date:{date}\n\n{signed_headers}\n{payload}",
+                method = request.method()
+            );
+            let scope = format!("{}/us-east-1/s3/aws4_request", &date[..8]);
+            let to_sign = format!(
+                "AWS4-HMAC-SHA256\n{date}\n{scope}\n{}",
+                sign::sha256_hex(canonical.as_bytes())
+            );
+            let key = sign::signing_key(&config.access_key_secret, &date[..8], "us-east-1", "s3");
+            let signature = hex::encode(sign::hmac_sha256(&key, to_sign.as_bytes()));
+            assert_eq!(
+                authorization(&request),
+                format!("AWS4-HMAC-SHA256 Credential={}/{scope}, SignedHeaders={signed_headers}, Signature={signature}", config.access_key_id)
+            );
+        }
     }
 
     #[test]

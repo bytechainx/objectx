@@ -4,25 +4,34 @@
 //! `RequestSpec`）与 HTTP 层辅助（错误映射、响应流包装等）仍留在门面 `src/client.rs`；
 //! 本模块是它的子模块，故可直接使用那些私有项。
 
+// [INPUT]: 依赖客户端共享请求、签名与响应头处理。
+// [OUTPUT]: 实现 S3Client 的连接、存储桶、对象读写与固定版本读回。
+// [POS]: S3 单对象数据面，MinIO 通过客户端委托复用。
+// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+
 use std::sync::Arc;
 use std::time::Instant;
 
 use bytes::Bytes;
-use reqwest::{Method, StatusCode};
-use tokio::sync::Semaphore;
+use reqwest::header::HeaderMap;
+use reqwest::{Method, Response, StatusCode};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tracing::debug;
 
 use crate::s3::config::S3Config;
 use crate::s3::error::{S3Error, S3Result};
 use crate::s3::retry::{self, RetryConfig};
 use crate::s3::sign::{self, UNSIGNED_PAYLOAD};
-use crate::s3::types::{ByteStream, DownloadOptions, ObjectKey, ObjectMeta, UploadOptions};
+use crate::s3::types::{
+    ByteStream, DownloadOptions, ObjectKey, ObjectMeta, UploadOptions, VersionedObjectMeta,
+};
 use crate::s3::xml::{self, ListObjectsResult};
 
 use super::{
     build_http_client, create_bucket_spec, etag_header_value, guarded_body_stream,
     is_reachable_without_permission, map_http_error, map_transport_error, object_meta_from_headers,
-    read_body_prefix, with_body_prefix, Inner, RequestSpec, S3Client, S3Health, MAX_LIST_KEYS,
+    read_body_prefix, require_response_version, version_id_header_value, with_body_prefix, Inner,
+    RequestSpec, S3Client, S3Health, MAX_LIST_KEYS,
 };
 
 impl S3Client {
@@ -219,6 +228,22 @@ impl S3Client {
         body: Bytes,
         options: &UploadOptions,
     ) -> S3Result<ObjectMeta> {
+        self.put_object_versioned(key, body, options)
+            .await
+            .map(|result| result.object)
+    }
+
+    /// 上传一段内存数据，返回元数据及 `x-amz-version-id` 响应头。
+    ///
+    /// # Errors
+    ///
+    /// 适用与 [`Self::put_object`] 相同的错误条件。
+    pub async fn put_object_versioned(
+        &self,
+        key: &ObjectKey,
+        body: Bytes,
+        options: &UploadOptions,
+    ) -> S3Result<VersionedObjectMeta> {
         let size = u64::try_from(body.len()).unwrap_or(u64::MAX);
         let spec = RequestSpec::new(Method::PUT, &self.inner.config, Some(key.as_str()))
             .with_headers(options.additional_headers()?)
@@ -229,14 +254,7 @@ impl S3Client {
             async move { self.inner.send_checked(spec, Some(body)).await }
         })
         .await?;
-        Ok(ObjectMeta {
-            key: key.as_str().to_owned(),
-            size,
-            etag: etag_header_value(response.headers()),
-            last_modified: None,
-            content_type: options.content_type.clone(),
-            user_metadata: options.normalized_user_metadata(),
-        })
+        Ok(upload_meta(key, size, options, response.headers()))
     }
 
     /// 以字节流上传（长度未知时使用）。
@@ -276,6 +294,25 @@ impl S3Client {
         options: &UploadOptions,
         content_length: Option<u64>,
     ) -> S3Result<ObjectMeta> {
+        self.put_object_stream_versioned(key, stream, options, content_length)
+            .await
+            .map(|result| result.object)
+    }
+
+    /// 流式上传，返回元数据及 `x-amz-version-id` 响应头。
+    ///
+    /// 与 [`Self::put_object_stream`] 使用同一条单次发送路径和载荷签名策略。
+    ///
+    /// # Errors
+    ///
+    /// 适用与 [`Self::put_object_stream`] 相同的错误条件。
+    pub async fn put_object_stream_versioned(
+        &self,
+        key: &ObjectKey,
+        stream: ByteStream,
+        options: &UploadOptions,
+        content_length: Option<u64>,
+    ) -> S3Result<VersionedObjectMeta> {
         self.reject_unsigned_payload_over_http()?;
         let spec = RequestSpec::new(Method::PUT, &self.inner.config, Some(key.as_str()))
             .with_headers(options.additional_headers()?)
@@ -297,14 +334,12 @@ impl S3Client {
             let response_body = read_body_prefix(response).await;
             return Err(map_http_error(status, &response_body));
         }
-        Ok(ObjectMeta {
-            key: key.as_str().to_owned(),
-            size: content_length.unwrap_or_default(),
-            etag: etag_header_value(response.headers()),
-            last_modified: None,
-            content_type: options.content_type.clone(),
-            user_metadata: options.normalized_user_metadata(),
-        })
+        Ok(upload_meta(
+            key,
+            content_length.unwrap_or_default(),
+            options,
+            response.headers(),
+        ))
     }
 
     /// 下载对象：返回元数据与字节流（内容按需读取）。
@@ -320,6 +355,60 @@ impl S3Client {
         key: &ObjectKey,
         options: &DownloadOptions,
     ) -> S3Result<(ObjectMeta, ByteStream)> {
+        let (permit, response) = self.get_object_response(key, options, None).await?;
+        let meta = object_meta_from_headers(key, response.headers());
+        Ok((meta, guarded_body_stream(permit, response)))
+    }
+
+    /// 下载指定版本，返回经响应头确认的版本 ID、对象元数据和字节流。
+    ///
+    /// `options.range` 同样适用，并发许可随流持有。
+    ///
+    /// # Errors
+    ///
+    /// 适用与 [`Self::get_object`] 相同的错误条件。空或含空白、控制字符的
+    /// `version_id` 返回 [`S3Error::Config`]。成功响应缺少有效版本头、或版本头与
+    /// 请求值不一致时返回 [`S3Error::Serialization`]。
+    pub async fn get_object_version(
+        &self,
+        key: &ObjectKey,
+        version_id: &str,
+        options: &DownloadOptions,
+    ) -> S3Result<(VersionedObjectMeta, ByteStream)> {
+        let (permit, response) = self
+            .get_object_response(key, options, Some(version_id))
+            .await?;
+        let meta = versioned_read_meta(key, response.headers(), version_id)?;
+        Ok((meta, guarded_body_stream(permit, response)))
+    }
+
+    /// 下载指定版本的全部字节，返回经响应头确认的版本 ID 和对象元数据。
+    ///
+    /// # Errors
+    ///
+    /// 适用与 [`Self::get_object_version`] 相同的错误条件。响应体传输中断也返回错误。
+    pub async fn get_object_version_bytes(
+        &self,
+        key: &ObjectKey,
+        version_id: &str,
+    ) -> S3Result<(VersionedObjectMeta, Bytes)> {
+        let (_permit, response) = self
+            .get_object_response(key, &DownloadOptions::default(), Some(version_id))
+            .await?;
+        let meta = versioned_read_meta(key, response.headers(), version_id)?;
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|error| map_transport_error(&error))?;
+        Ok((meta, bytes))
+    }
+
+    async fn get_object_response(
+        &self,
+        key: &ObjectKey,
+        options: &DownloadOptions,
+        version_id: Option<&str>,
+    ) -> S3Result<(OwnedSemaphorePermit, Response)> {
         let headers = match options.range {
             Some((start, end)) if start > end => {
                 return Err(S3Error::Config("下载范围非法：起点不得大于终点".to_owned()));
@@ -328,15 +417,14 @@ impl S3Client {
             None => Vec::new(),
         };
         let spec = RequestSpec::new(Method::GET, &self.inner.config, Some(key.as_str()))
-            .with_headers(headers);
-        // 许可在重试闭包内逐次获取/释放；成功后交由响应体流持有。
-        let (permit, response) = retry::with_retry(&self.inner.retry, "get_object", || {
+            .with_headers(headers)
+            .with_version_id(version_id)?;
+        // 许可在重试闭包内逐次获取与释放，成功后覆盖响应体读取。
+        retry::with_retry(&self.inner.retry, "get_object", || {
             let spec = &spec;
             async move { self.inner.send_checked_holding_permit(spec, None).await }
         })
-        .await?;
-        let meta = object_meta_from_headers(key, response.headers());
-        Ok((meta, guarded_body_stream(permit, response)))
+        .await
     }
 
     /// 下载对象并读完全部字节。
@@ -396,14 +484,37 @@ impl S3Client {
     ///
     /// 当对象不存在、超时或网络/服务端异常时返回 [`S3Error`]。
     pub async fn head_object(&self, key: &ObjectKey) -> S3Result<ObjectMeta> {
-        let spec = RequestSpec::new(Method::HEAD, &self.inner.config, Some(key.as_str()));
-        let response = retry::with_retry(&self.inner.retry, "head_object", || {
+        let response = self.head_object_response(key, None).await?;
+        Ok(object_meta_from_headers(key, response.headers()))
+    }
+
+    /// 读取指定版本的元数据，返回经响应头确认的版本 ID。
+    ///
+    /// # Errors
+    ///
+    /// 适用与 [`Self::get_object_version`] 相同的版本校验和请求错误条件。
+    /// `HEAD` 错误响应通常只有 HTTP 状态码。
+    pub async fn head_object_version(
+        &self,
+        key: &ObjectKey,
+        version_id: &str,
+    ) -> S3Result<VersionedObjectMeta> {
+        let response = self.head_object_response(key, Some(version_id)).await?;
+        versioned_read_meta(key, response.headers(), version_id)
+    }
+
+    async fn head_object_response(
+        &self,
+        key: &ObjectKey,
+        version_id: Option<&str>,
+    ) -> S3Result<Response> {
+        let spec = RequestSpec::new(Method::HEAD, &self.inner.config, Some(key.as_str()))
+            .with_version_id(version_id)?;
+        retry::with_retry(&self.inner.retry, "head_object", || {
             let spec = &spec;
             async move { self.inner.send_checked(spec, None).await }
         })
-        .await?;
-        // HEAD 响应没有正文；错误码由状态码推导。
-        Ok(object_meta_from_headers(key, response.headers()))
+        .await
     }
 
     /// 列举对象（`ListObjectsV2`）。
@@ -453,4 +564,35 @@ impl S3Client {
         let text = String::from_utf8_lossy(&body);
         xml::parse_list_objects_v2(&text).map_err(|error| with_body_prefix(&error, &text))
     }
+}
+
+fn upload_meta(
+    key: &ObjectKey,
+    size: u64,
+    options: &UploadOptions,
+    headers: &HeaderMap,
+) -> VersionedObjectMeta {
+    VersionedObjectMeta {
+        object: ObjectMeta {
+            key: key.as_str().to_owned(),
+            size,
+            etag: etag_header_value(headers),
+            last_modified: None,
+            content_type: options.content_type.clone(),
+            user_metadata: options.normalized_user_metadata(),
+        },
+        version_id: version_id_header_value(headers),
+    }
+}
+
+fn versioned_read_meta(
+    key: &ObjectKey,
+    headers: &HeaderMap,
+    requested: &str,
+) -> S3Result<VersionedObjectMeta> {
+    let version_id = require_response_version(headers, requested)?;
+    Ok(VersionedObjectMeta {
+        object: object_meta_from_headers(key, headers),
+        version_id: Some(version_id),
+    })
 }

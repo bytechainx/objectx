@@ -9,9 +9,12 @@
 //!
 //! **这不是真实 `MinIO` 实例资格证据。** 真连实例请使用 `tests/live_minio.rs`（`#[ignore]`）。
 
+// [INPUT]: 依赖 MinIO 公开 API 与本地 HTTP 响应夹具。
+// [OUTPUT]: 覆盖配置、连接、存储桶、对象操作与固定版本读回。
+// [POS]: MinIO 公开 API 的离线端到端清单和测试。
+// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+
 use std::ffi::OsString;
-use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::panic::AssertUnwindSafe;
 use std::time::Duration;
 
@@ -25,10 +28,15 @@ use objectx::minio::{
     ENV_USER_AGENT,
 };
 use objectx::s3::{
-    byte_stream_from_bytes, DownloadOptions, ObjectKey, S3Error, UploadOptions, MAX_DELETE_OBJECTS,
+    byte_stream_from_bytes, sha256_hex, DownloadOptions, ObjectKey, S3Error, UploadOptions,
+    MAX_DELETE_OBJECTS,
 };
 
 use tokio::sync::{Mutex, MutexGuard};
+
+#[path = "support/scripted_http.rs"]
+mod scripted_http;
+use scripted_http::spawn_scripted_server;
 
 /// 由公开 API 核对器读取的 `MinIO` 声明。
 #[expect(dead_code, reason = "由外部核对器读取清单文本")]
@@ -44,14 +52,19 @@ const E2E_MANIFEST: &[(&str, &str)] = &[
     ("fn", "MinioClient::ensure_bucket"),
     ("fn", "MinioClient::get_object"),
     ("fn", "MinioClient::get_object_bytes"),
+    ("fn", "MinioClient::get_object_version"),
+    ("fn", "MinioClient::get_object_version_bytes"),
     ("fn", "MinioClient::get_objects"),
     ("fn", "MinioClient::head_object"),
+    ("fn", "MinioClient::head_object_version"),
     ("fn", "MinioClient::health_check"),
     ("fn", "MinioClient::list_objects_v2"),
     ("fn", "MinioClient::new"),
     ("fn", "MinioClient::ping"),
     ("fn", "MinioClient::put_object"),
     ("fn", "MinioClient::put_object_stream"),
+    ("fn", "MinioClient::put_object_stream_versioned"),
+    ("fn", "MinioClient::put_object_versioned"),
     ("fn", "MinioClient::put_objects"),
     ("fn", "MinioClient::s3_client"),
     ("type", "MinioConfig"),
@@ -158,30 +171,6 @@ async fn minio_env_guard_restores_on_unwind() {
     assert_eq!(snapshot().await, previous);
 }
 
-fn serve_responses(
-    responses: Vec<(&'static str, &'static str)>,
-) -> (String, std::thread::JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-    let addr = listener.local_addr().expect("local_addr");
-    let handle = std::thread::spawn(move || {
-        for (status, body) in responses {
-            let Ok((mut stream, _)) = listener.accept() else {
-                break;
-            };
-            let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-            let mut buf = [0_u8; 4096];
-            let _ = stream.read(&mut buf);
-            let resp = format!(
-                "{status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(resp.as_bytes());
-            let _ = stream.flush();
-        }
-    });
-    (format!("http://{addr}"), handle)
-}
-
 #[tokio::test]
 async fn e2e_minio_config_env_toml_and_validate() {
     assert_eq!(DEFAULT_ENDPOINT, "http://localhost:9000");
@@ -246,7 +235,7 @@ async fn e2e_minio_config_env_toml_and_validate() {
 async fn e2e_minio_client_full_offline_roundtrip() {
     let list_xml = "<ListBucketResult><Name>e2e-minio</Name><IsTruncated>false</IsTruncated><Contents><Key>a.txt</Key><Size>3</Size></Contents></ListBucketResult>";
     let del_xml = "<DeleteResult><Deleted><Key>a.txt</Key></Deleted><Deleted><Key>b.txt</Key></Deleted></DeleteResult>";
-    let (endpoint, handle) = serve_responses(vec![
+    let responses = [
         ("HTTP/1.1 200 OK", ""),
         ("HTTP/1.1 200 OK", ""),
         ("HTTP/1.1 200 OK", ""),
@@ -264,7 +253,13 @@ async fn e2e_minio_client_full_offline_roundtrip() {
         ("HTTP/1.1 200 OK", "v1"),
         ("HTTP/1.1 200 OK", "v2"),
         ("HTTP/1.1 200 OK", del_xml),
-    ]);
+    ];
+    let (endpoint, _, handle) = spawn_scripted_server(
+        responses
+            .into_iter()
+            .map(|(status, body)| (status, Vec::new(), body))
+            .collect(),
+    );
 
     let client = {
         let _env = EnvGuard::set(&[
@@ -377,4 +372,173 @@ async fn e2e_minio_client_full_offline_roundtrip() {
     );
 
     let _ = handle.join();
+}
+
+#[tokio::test]
+async fn minio_pins_the_first_version_after_overwrite() {
+    const PATH: &str = "/archive-bucket/versioned.bin";
+    const PINNED: &str = "/archive-bucket/versioned.bin?versionId=v1%2B%2F%3D%25%26%3F%23";
+    const V1: &str = "v1+/=%&?#";
+    const FIRST: &str = "first payload";
+    const SECOND: &str = "second payload";
+    const OK: &str = "HTTP/1.1 200 OK";
+    const NOT_FOUND: &str = "HTTP/1.1 404 Not Found";
+    let (endpoint, requests, server) = spawn_scripted_server(vec![
+        (OK, vec![("x-amz-version-id", V1)], ""),
+        (OK, vec![("x-amz-version-id", "v2")], ""),
+        (OK, vec![("x-amz-version-id", "v2")], SECOND),
+        (OK, vec![("x-amz-version-id", V1)], FIRST),
+        (
+            "HTTP/1.1 206 Partial Content",
+            vec![("x-amz-version-id", V1)],
+            "fir",
+        ),
+        (
+            OK,
+            vec![("x-amz-version-id", V1), ("etag", "\"first-etag\"")],
+            "",
+        ),
+        (
+            NOT_FOUND,
+            vec![],
+            "<Error><Code>NoSuchVersion</Code><Message>Missing version</Message></Error>",
+        ),
+        (NOT_FOUND, vec![], ""),
+    ]);
+    let client = version_test_minio(&endpoint);
+    let key = ObjectKey::new("versioned.bin").unwrap();
+    let options = UploadOptions::default();
+    let put = client
+        .put_object_versioned(&key, Bytes::from_static(FIRST.as_bytes()), &options)
+        .await
+        .unwrap();
+    let v1 = put.version_id.as_deref().expect("首次上传必须返回版本 ID");
+    assert_eq!(v1, V1);
+    let put = client
+        .put_object_stream_versioned(
+            &key,
+            byte_stream_from_bytes(Bytes::from_static(SECOND.as_bytes())),
+            &options,
+            Some(u64::try_from(SECOND.len()).unwrap()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(put.version_id.as_deref(), Some("v2"));
+    assert_eq!(client.get_object_bytes(&key).await.unwrap(), SECOND);
+
+    let (read, body) = client.get_object_version_bytes(&key, v1).await.unwrap();
+    assert_eq!(read.version_id.as_deref(), Some(v1));
+    assert_eq!(body, FIRST);
+    assert_eq!(sha256_hex(&body), sha256_hex(FIRST.as_bytes()));
+    let (range, mut stream) = client
+        .get_object_version(&key, v1, &DownloadOptions::with_range(0, 2))
+        .await
+        .unwrap();
+    assert_eq!(range.object.size, 3);
+    let mut ranged = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        ranged.extend_from_slice(&chunk.unwrap());
+    }
+    assert_eq!(ranged, b"fir");
+    let head = client.head_object_version(&key, v1).await.unwrap();
+    assert_eq!(head.version_id.as_deref(), Some(v1));
+    assert_eq!(head.object.etag.as_deref(), Some("first-etag"));
+    assert!(
+        matches!(client.get_object_version_bytes(&key, "missing").await,
+        Err(S3Error::Backend { status: 404, code: Some(code), .. }) if code == "NoSuchVersion")
+    );
+    assert!(matches!(
+        client.head_object_version(&key, "missing").await,
+        Err(S3Error::Backend { status: 404, .. })
+    ));
+
+    server.join().unwrap();
+    let requests = requests.lock().unwrap();
+    let targets: Vec<_> = requests
+        .iter()
+        .map(|request| (request.method.as_str(), request.target.as_str()))
+        .collect();
+    assert_eq!(
+        targets,
+        [
+            ("PUT", PATH),
+            ("PUT", PATH),
+            ("GET", PATH),
+            ("GET", PINNED),
+            ("GET", PINNED),
+            ("HEAD", PINNED),
+            ("GET", "/archive-bucket/versioned.bin?versionId=missing"),
+            ("HEAD", "/archive-bucket/versioned.bin?versionId=missing"),
+        ]
+    );
+    assert_eq!(requests[0].body, FIRST.as_bytes());
+    assert_eq!(requests[1].body, SECOND.as_bytes());
+    assert_eq!(requests[4].header("range"), Some("bytes=0-2"));
+}
+
+fn version_test_minio(endpoint: &str) -> MinioClient {
+    let config = MinioConfig::builder()
+        .endpoint(endpoint)
+        .bucket("archive-bucket")
+        .access_key_id("e2e-id")
+        .access_key_secret("e2e-secret")
+        .allow_unsigned_payload_over_http(true)
+        .max_retries(1)
+        .request_timeout(Duration::from_secs(2))
+        .build()
+        .unwrap();
+    MinioClient::new(config).unwrap()
+}
+
+#[tokio::test]
+async fn minio_version_reads_reject_invalid_input_and_unconfirmed_responses() {
+    const OK: &str = "HTTP/1.1 200 OK";
+    let (endpoint, requests, server) = spawn_scripted_server(vec![
+        (OK, vec![], ""),
+        (OK, vec![("x-amz-version-id", "invalid id")], ""),
+        (OK, vec![], "uncertain version"),
+        (OK, vec![("x-amz-version-id", "v2")], ""),
+    ]);
+    let client = version_test_minio(&endpoint);
+    let key = ObjectKey::new("versioned.bin").unwrap();
+    for invalid in [
+        "",
+        " ",
+        " v1",
+        "v 1",
+        "v1\r\nother: value",
+        "v\t1",
+        "v\u{7f}1",
+        "v\u{a0}1",
+    ] {
+        assert!(
+            matches!(
+                client.get_object_version_bytes(&key, invalid).await,
+                Err(S3Error::Config(_))
+            ),
+            "{invalid:?}"
+        );
+        assert!(
+            matches!(
+                client.head_object_version(&key, invalid).await,
+                Err(S3Error::Config(_))
+            ),
+            "{invalid:?}"
+        );
+    }
+    for _ in 0..2 {
+        let uploaded = client
+            .put_object_versioned(&key, Bytes::new(), &UploadOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(uploaded.version_id, None);
+    }
+    assert!(
+        matches!(client.get_object_version_bytes(&key, "v1").await, Err(S3Error::Serialization(message)) if message.contains("缺少有效"))
+    );
+    assert!(
+        matches!(client.head_object_version(&key, "v1").await, Err(S3Error::Serialization(message)) if message.contains("不一致"))
+    );
+    server.join().unwrap();
+    assert_eq!(requests.lock().unwrap().len(), 4);
 }

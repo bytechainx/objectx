@@ -8,11 +8,15 @@
 //! 本地 HTTP Mock 集成测试：覆盖 `OBJ-GAP-1`（`x-amz-meta-*` 透传与回填）、
 //! `OBJ-GAP-2`（元数据键下划线 `_` 与小写归一化）与 `OBJ-GAP-3`（`create_bucket` / `ensure_bucket`）。
 
+// [INPUT]: 依赖 S3 和 MinIO 公开客户端与本地 HTTP 桩。
+// [OUTPUT]: 验证元数据、存储桶操作及条件写的请求与响应行为。
+// [POS]: 对象数据面的离线 HTTP 集成测试。
+// [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
-use std::sync::{Arc, Mutex};
+use std::io::Write;
+use std::net::TcpListener;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -23,113 +27,9 @@ use objectx::s3::{
     UploadOptions, EMPTY_PAYLOAD_SHA256,
 };
 
-#[derive(Debug, Clone)]
-struct RecordedRequest {
-    method: String,
-    target: String,
-    headers: Vec<(String, String)>,
-    body: Vec<u8>,
-}
-
-impl RecordedRequest {
-    fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
-    }
-}
-
-fn read_http_request(stream: &mut TcpStream) -> Option<RecordedRequest> {
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let mut raw = Vec::new();
-    let mut buf = [0_u8; 4096];
-    let header_end = loop {
-        let n = stream.read(&mut buf).ok()?;
-        if n == 0 {
-            return None;
-        }
-        raw.extend_from_slice(&buf[..n]);
-        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
-            break pos + 4;
-        }
-    };
-
-    let head = String::from_utf8_lossy(&raw[..header_end - 4]);
-    let mut lines = head.split("\r\n");
-    let request_line = lines.next()?;
-    let mut parts = request_line.split_whitespace();
-    let method = parts.next()?.to_owned();
-    let target = parts.next()?.to_owned();
-
-    let mut headers = Vec::new();
-    let mut content_length: usize = 0;
-    for line in lines {
-        if let Some((name, value)) = line.split_once(':') {
-            let key = name.trim().to_ascii_lowercase();
-            let val = value.trim().to_owned();
-            if key == "content-length" {
-                content_length = val.parse::<usize>().unwrap_or(0);
-            }
-            headers.push((key, val));
-        }
-    }
-
-    let mut body = raw[header_end..].to_vec();
-    while body.len() < content_length {
-        let n = stream.read(&mut buf).ok()?;
-        if n == 0 {
-            break;
-        }
-        body.extend_from_slice(&buf[..n]);
-    }
-    body.truncate(content_length);
-
-    Some(RecordedRequest {
-        method,
-        target,
-        headers,
-        body,
-    })
-}
-
-type ScriptedResponse = (
-    &'static str,
-    Vec<(&'static str, &'static str)>,
-    &'static str,
-);
-
-fn spawn_scripted_server(
-    responses: Vec<ScriptedResponse>,
-) -> (
-    String,
-    Arc<Mutex<Vec<RecordedRequest>>>,
-    std::thread::JoinHandle<()>,
-) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("绑定本地端口必须成功");
-    let addr = listener.local_addr().expect("读取地址");
-    let recorded = Arc::new(Mutex::new(Vec::new()));
-    let recorded_srv = Arc::clone(&recorded);
-    let handle = std::thread::spawn(move || {
-        for (status, headers, body) in responses {
-            let Ok((mut stream, _)) = listener.accept() else {
-                break;
-            };
-            if let Some(req) = read_http_request(&mut stream) {
-                recorded_srv.lock().expect("锁").push(req);
-            }
-            let mut resp = format!("{status}\r\ncontent-length: {}\r\n", body.len());
-            for (k, v) in headers {
-                let _ = write!(resp, "{k}: {v}\r\n");
-            }
-            resp.push_str("connection: close\r\n\r\n");
-            resp.push_str(body);
-            let _ = stream.write_all(resp.as_bytes());
-            let _ = stream.flush();
-        }
-    });
-    (format!("http://{addr}"), recorded, handle)
-}
+#[path = "support/scripted_http.rs"]
+mod scripted_http;
+use scripted_http::{read_http_request, spawn_scripted_server};
 
 fn s3_config(endpoint: &str, region: &str) -> S3Config {
     S3Config::builder()
