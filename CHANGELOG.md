@@ -31,6 +31,18 @@
 - TDD / SDD / AIDD 三层测试合并为规范名 `tests/{tdd_contracts,sdd_spec,aidd_boundary}.rs`，
   按 `mod oss` / `mod s3` / `mod minio` 分节，补齐 MinIO 后端探针（特性 002 C 维）。
 
+## [0.1.1] - 2026-12-24
+
+### 新增
+
+- S3 / MinIO 支持用户元数据透传、含下划线的元数据键与建桶原语（`4820b49`）。
+- S3 / MinIO 增加按 `versionId` 固定版本回读能力（`e2cdedc`）。
+
+### 维护
+
+- 拆分 MinIO 与 OSS pool 模块，补充 S3 大对象、条件写和故障恢复测试（`45b5290`、`b897238`、`45c55d3`）。
+- 清理测试凭据字面量并对齐 CI；chrono 书面例外期限更新至 2027-03-31（`56cf237`、`6cfa92c`）。
+
 ## [0.1.0] - 2026-12-03
 
 ### 新增

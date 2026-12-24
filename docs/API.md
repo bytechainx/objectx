@@ -1,6 +1,6 @@
 # objectx 公开 API
 
-**版本 / 角色**：`objectx 0.1.0` · 对象存储适配器，三个显式后端：`oss`（阿里云 OSS）、`s3`（AWS S3 / S3 兼容）、`minio`（MinIO）
+**版本 / 角色**：`objectx 0.1.1` · 对象存储适配器，三个显式后端：`oss`（阿里云 OSS）、`s3`（AWS S3 / S3 兼容）、`minio`（MinIO）
 
 后端在 crate 根以模块暴露：`objectx::oss`、`objectx::s3`、`objectx::minio`。
 各后端的类型命名互不冲突（`OssClient` / `S3Client` / `MinioClient` 等），

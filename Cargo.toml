@@ -1,6 +1,6 @@
 [package]
 name = "objectx"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 rust-version = "1.88"
 description = "Async object storage adapter with three explicit backends: Aliyun OSS, AWS S3, and MinIO"
