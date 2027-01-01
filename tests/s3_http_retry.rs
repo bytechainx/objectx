@@ -96,17 +96,10 @@ async fn retries_on_5xx_until_success() {
     ]);
     let client = S3Client::new(config(&endpoint, 4)).expect("客户端构造必须成功");
 
-    let body = client
-        .get_object_bytes(&key())
-        .await
-        .expect("前两次失败后第三次必须成功");
+    let body = client.get_object_bytes(&key()).await.expect("前两次失败后第三次必须成功");
 
     assert_eq!(&body[..], b"hello-s3");
-    assert_eq!(
-        hits.load(Ordering::SeqCst),
-        3,
-        "应恰好发起 3 次请求（2 次失败 + 1 次成功）"
-    );
+    assert_eq!(hits.load(Ordering::SeqCst), 3, "应恰好发起 3 次请求（2 次失败 + 1 次成功）");
     server.join().expect("桩服务线程不得 panic");
 }
 
@@ -119,10 +112,7 @@ async fn retries_on_429() {
     ]);
     let client = S3Client::new(config(&endpoint, 4)).expect("客户端构造必须成功");
 
-    let body = client
-        .get_object_bytes(&key())
-        .await
-        .expect("429 后重试必须成功");
+    let body = client.get_object_bytes(&key()).await.expect("429 后重试必须成功");
 
     assert_eq!(&body[..], b"after-throttle");
     assert_eq!(hits.load(Ordering::SeqCst), 2, "429 必须重试一次");
@@ -140,10 +130,7 @@ async fn exhausts_max_retries_on_persistent_5xx() {
     ]);
     let client = S3Client::new(config(&endpoint, 4)).expect("客户端构造必须成功");
 
-    let error = client
-        .get_object_bytes(&key())
-        .await
-        .expect_err("持续 503 必须失败");
+    let error = client.get_object_bytes(&key()).await.expect_err("持续 503 必须失败");
 
     assert!(
         matches!(
@@ -157,11 +144,7 @@ async fn exhausts_max_retries_on_persistent_5xx() {
         "错误应保留状态码与 S3 错误码: {error:?}"
     );
     assert!(error.is_retryable(), "503 SlowDown 必须判为可重试");
-    assert_eq!(
-        hits.load(Ordering::SeqCst),
-        4,
-        "max_retries=4 表示最多 4 次尝试（含首次）"
-    );
+    assert_eq!(hits.load(Ordering::SeqCst), 4, "max_retries=4 表示最多 4 次尝试（含首次）");
     server.join().expect("桩服务线程不得 panic");
 }
 
@@ -174,10 +157,8 @@ async fn retries_request_timeout_on_http_400() {
     ]);
     let client = S3Client::new(config(&endpoint, 4)).expect("客户端构造必须成功");
 
-    let body = client
-        .get_object_bytes(&key())
-        .await
-        .expect("400 RequestTimeout 必须重试并在第二次成功");
+    let body =
+        client.get_object_bytes(&key()).await.expect("400 RequestTimeout 必须重试并在第二次成功");
 
     assert_eq!(&body[..], b"after-timeout");
     assert_eq!(
@@ -197,15 +178,9 @@ async fn does_not_retry_http_400_without_transient_code() {
         serve_script(vec![("HTTP/1.1 400 Bad Request", invalid_request)]);
     let client = S3Client::new(config(&endpoint, 4)).expect("客户端构造必须成功");
 
-    let error = client
-        .get_object_bytes(&key())
-        .await
-        .expect_err("400 InvalidRequest 必须失败");
+    let error = client.get_object_bytes(&key()).await.expect_err("400 InvalidRequest 必须失败");
 
-    assert!(
-        matches!(&error, S3Error::Backend { status: 400, .. }),
-        "{error:?}"
-    );
+    assert!(matches!(&error, S3Error::Backend { status: 400, .. }), "{error:?}");
     assert!(!error.is_retryable(), "非瞬时错误码的 400 不可重试");
     assert_eq!(hits.load(Ordering::SeqCst), 1, "不得重试");
     server.join().expect("桩服务线程不得 panic");
@@ -217,15 +192,9 @@ async fn does_not_retry_non_retryable_4xx() {
     let (endpoint, hits, server) = serve_script(vec![("HTTP/1.1 404 Not Found", NO_SUCH_KEY)]);
     let client = S3Client::new(config(&endpoint, 4)).expect("客户端构造必须成功");
 
-    let error = client
-        .get_object_bytes(&key())
-        .await
-        .expect_err("404 必须失败");
+    let error = client.get_object_bytes(&key()).await.expect_err("404 必须失败");
 
-    assert!(
-        matches!(&error, S3Error::Backend { status: 404, .. }),
-        "{error:?}"
-    );
+    assert!(matches!(&error, S3Error::Backend { status: 404, .. }), "{error:?}");
     assert!(!error.is_retryable(), "404 不得判为可重试");
     assert_eq!(hits.load(Ordering::SeqCst), 1, "不可重试错误必须只请求一次");
     server.join().expect("桩服务线程不得 panic");
@@ -241,11 +210,7 @@ async fn retries_put_object_with_body() {
     let client = S3Client::new(config(&endpoint, 3)).expect("客户端构造必须成功");
 
     let meta = client
-        .put_object(
-            &key(),
-            bytes::Bytes::from_static(b"payload"),
-            &UploadOptions::default(),
-        )
+        .put_object(&key(), bytes::Bytes::from_static(b"payload"), &UploadOptions::default())
         .await
         .expect("503 后重试的 PUT 必须成功");
 

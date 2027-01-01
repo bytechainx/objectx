@@ -192,17 +192,9 @@ impl OssClient {
         {
             return Ok(());
         }
-        let body = read_limited_body(
-            response,
-            self.inner.config.max_error_body_bytes,
-            "AbortMultipart",
-        )
-        .await?;
-        Err(status_error(
-            "AbortMultipart",
-            &key,
-            status,
-            &String::from_utf8_lossy(&body),
-        ))
+        let body =
+            read_limited_body(response, self.inner.config.max_error_body_bytes, "AbortMultipart")
+                .await?;
+        Err(status_error("AbortMultipart", &key, status, &String::from_utf8_lossy(&body)))
     }
 }

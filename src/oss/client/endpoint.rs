@@ -61,9 +61,7 @@ pub(crate) fn normalize_key(key: &str) -> OssResult<String> {
         return Err(OssError::Config("object key 不得包含控制字符".into()));
     }
     if normalized.len() > MAX_OBJECT_KEY_BYTES {
-        return Err(OssError::Config(format!(
-            "object key 超过 {MAX_OBJECT_KEY_BYTES} 字节上限"
-        )));
+        return Err(OssError::Config(format!("object key 超过 {MAX_OBJECT_KEY_BYTES} 字节上限")));
     }
     Ok(normalized.to_string())
 }

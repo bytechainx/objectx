@@ -204,12 +204,7 @@ pub(crate) async fn map_status(
         return Ok(());
     }
     let body = read_limited_body(response, max_error_body_bytes, "OSS error body").await?;
-    Err(status_error(
-        op,
-        key,
-        status,
-        &String::from_utf8_lossy(&body),
-    ))
+    Err(status_error(op, key, status, &String::from_utf8_lossy(&body)))
 }
 
 /// 有界读取响应体：`Content-Length` 与流式累计都不得超过 `limit`。
@@ -222,9 +217,7 @@ pub(crate) async fn read_limited_body(
         let length = usize::try_from(length)
             .map_err(|_| OssError::Config(format!("oss {label} Content-Length 超出平台范围")))?;
         if length > limit {
-            return Err(OssError::Config(format!(
-                "oss {label} 大小 {length} 超过上限 {limit}"
-            )));
+            return Err(OssError::Config(format!("oss {label} 大小 {length} 超过上限 {limit}")));
         }
     }
     let mut body = BytesMut::with_capacity(limit.min(READ_BUFFER_FLOOR));
@@ -249,9 +242,7 @@ pub(crate) fn append_limited(
         .checked_add(chunk.len())
         .ok_or_else(|| OssError::Config(format!("oss {label} 大小溢出")))?;
     if next_len > limit {
-        return Err(OssError::Config(format!(
-            "oss {label} 流式读取超过上限 {limit}"
-        )));
+        return Err(OssError::Config(format!("oss {label} 流式读取超过上限 {limit}")));
     }
     body.extend_from_slice(chunk);
     Ok(())
@@ -291,7 +282,5 @@ pub(crate) fn status_error(op: &str, key: &str, status: StatusCode, body: &str) 
             "oss {op} client status={status} key={key} body={snippet}"
         ));
     }
-    OssError::Backend(format!(
-        "oss {op} failed status={status} key={key} body={snippet}"
-    ))
+    OssError::Backend(format!("oss {op} failed status={status} key={key} body={snippet}"))
 }

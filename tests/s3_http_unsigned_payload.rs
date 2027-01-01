@@ -86,10 +86,7 @@ fn plain_http_detection_follows_endpoint_scheme() {
     assert!(config("http://127.0.0.1:9000").endpoint_is_plain_http());
     assert!(!config("https://s3.example.com").endpoint_is_plain_http());
     // 未显式配置 endpoint 时走 AWS 官方 HTTPS 端点。
-    let default_endpoint = S3Config {
-        endpoint: None,
-        ..config("https://s3.example.com")
-    };
+    let default_endpoint = S3Config { endpoint: None, ..config("https://s3.example.com") };
     assert!(!default_endpoint.endpoint_is_plain_http());
 }
 
@@ -101,29 +98,17 @@ async fn streaming_upload_over_http_is_rejected_by_default() {
     let client = S3Client::new(config(&endpoint)).expect("客户端构造必须成功");
 
     let error = client
-        .put_object_stream(
-            &key(),
-            stream_of(b"hello"),
-            &UploadOptions::default(),
-            Some(5),
-        )
+        .put_object_stream(&key(), stream_of(b"hello"), &UploadOptions::default(), Some(5))
         .await
         .expect_err("明文 HTTP 上的流式上传必须被拒绝");
 
-    assert!(
-        matches!(error, S3Error::Config(_)),
-        "应为配置错误（本地拒绝），实际为 {error:?}"
-    );
+    assert!(matches!(error, S3Error::Config(_)), "应为配置错误（本地拒绝），实际为 {error:?}");
     let message = error.to_string();
     assert!(
         message.contains("allow_unsigned_payload_over_http"),
         "错误消息应指明放行方式: {message}"
     );
-    assert_eq!(
-        hits.load(Ordering::SeqCst),
-        0,
-        "被拒绝的请求不应发出，服务端不得收到任何请求"
-    );
+    assert_eq!(hits.load(Ordering::SeqCst), 0, "被拒绝的请求不应发出，服务端不得收到任何请求");
     server.join().expect("桩服务线程不得 panic");
 }
 
@@ -136,12 +121,7 @@ async fn streaming_upload_over_http_is_allowed_when_opted_in() {
     let client = S3Client::new(opted_in).expect("客户端构造必须成功");
 
     let meta = client
-        .put_object_stream(
-            &key(),
-            stream_of(b"hello"),
-            &UploadOptions::default(),
-            Some(5),
-        )
+        .put_object_stream(&key(), stream_of(b"hello"), &UploadOptions::default(), Some(5))
         .await
         .expect("显式放行后应上传成功");
 
@@ -157,23 +137,12 @@ async fn streaming_upload_over_https_is_not_rejected_locally() {
     let client = S3Client::new(config("https://127.0.0.1:1")).expect("客户端构造必须成功");
 
     let error = client
-        .put_object_stream(
-            &key(),
-            stream_of(b"hello"),
-            &UploadOptions::default(),
-            Some(5),
-        )
+        .put_object_stream(&key(), stream_of(b"hello"), &UploadOptions::default(), Some(5))
         .await
         .expect_err("不可达端点必须失败");
 
-    assert!(
-        !matches!(error, S3Error::Config(_)),
-        "HTTPS 不应被该判定拦下，实际为 {error:?}"
-    );
-    assert!(
-        matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)),
-        "{error:?}"
-    );
+    assert!(!matches!(error, S3Error::Config(_)), "HTTPS 不应被该判定拦下，实际为 {error:?}");
+    assert!(matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)), "{error:?}");
 }
 
 /// 回归：默认档位不影响明文 http 上的其它操作（它们的载荷哈希是真实 SHA-256）。
@@ -183,18 +152,11 @@ async fn plain_http_still_allows_other_operations() {
     let client = S3Client::new(config(&endpoint)).expect("客户端构造必须成功");
 
     client
-        .put_object(
-            &key(),
-            Bytes::from_static(b"plain"),
-            &UploadOptions::default(),
-        )
+        .put_object(&key(), Bytes::from_static(b"plain"), &UploadOptions::default())
         .await
         .expect("put_object 的载荷哈希覆盖请求体，不受该判定影响");
 
-    let body = client
-        .get_object_bytes(&key())
-        .await
-        .expect("get_object 不受该判定影响");
+    let body = client.get_object_bytes(&key()).await.expect("get_object 不受该判定影响");
     assert_eq!(&body[..], b"stored-body");
     assert_eq!(hits.load(Ordering::SeqCst), 2);
     server.join().expect("桩服务线程不得 panic");
@@ -210,14 +172,9 @@ fn presign_over_http_is_rejected_by_default() {
         presign_put(&config, &key(), 60).expect_err("presign_put 必须被拒绝"),
         presign_url(&config, &key(), &PresignOptions::get(60)).expect_err("presign_url 必须被拒绝"),
     ] {
+        assert!(matches!(error, S3Error::Config(_)), "应为配置错误，实际为 {error:?}");
         assert!(
-            matches!(error, S3Error::Config(_)),
-            "应为配置错误，实际为 {error:?}"
-        );
-        assert!(
-            error
-                .to_string()
-                .contains("allow_unsigned_payload_over_http"),
+            error.to_string().contains("allow_unsigned_payload_over_http"),
             "错误消息应指明放行方式: {error}"
         );
     }
@@ -231,10 +188,7 @@ fn presign_over_http_is_allowed_when_opted_in() {
 
     let url = presign_get(&opted_in, &key(), 60).expect("显式放行后应成功");
     // `config()` 使用 path-style 寻址。
-    assert!(
-        url.starts_with("http://minio.internal:9000/examplebucket/probe.bin?"),
-        "{url}"
-    );
+    assert!(url.starts_with("http://minio.internal:9000/examplebucket/probe.bin?"), "{url}");
     assert!(url.contains("X-Amz-Signature="), "{url}");
 }
 
@@ -243,15 +197,9 @@ fn presign_over_http_is_allowed_when_opted_in() {
 fn presign_over_https_is_not_rejected() {
     let url = presign_get(&config("https://minio.internal:9000"), &key(), 60)
         .expect("HTTPS 不应被该判定拦下");
-    assert!(
-        url.starts_with("https://minio.internal:9000/examplebucket/probe.bin?"),
-        "{url}"
-    );
+    assert!(url.starts_with("https://minio.internal:9000/examplebucket/probe.bin?"), "{url}");
 
     // 未显式配置 endpoint 时走 AWS 官方 HTTPS 端点，同样放行。
-    let default_endpoint = S3Config {
-        endpoint: None,
-        ..config("https://minio.internal:9000")
-    };
+    let default_endpoint = S3Config { endpoint: None, ..config("https://minio.internal:9000") };
     assert!(presign_get(&default_endpoint, &key(), 60).is_ok());
 }

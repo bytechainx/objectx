@@ -55,10 +55,7 @@ fn get_vanilla_matches_official_vector() {
         "GET",
         "/",
         &[],
-        &[
-            ("Host", "example.amazonaws.com"),
-            ("X-Amz-Date", SUITE_AMZ_DATE),
-        ],
+        &[("Host", "example.amazonaws.com"), ("X-Amz-Date", SUITE_AMZ_DATE)],
     );
     assert_eq!(
         signature.canonical_request,
@@ -81,14 +78,9 @@ fn get_vanilla_query_order_matches_official_vectors() {
         "GET",
         "/",
         &[("Param2", "value2"), ("Param1", "value1")],
-        &[
-            ("Host", "example.amazonaws.com"),
-            ("X-Amz-Date", SUITE_AMZ_DATE),
-        ],
+        &[("Host", "example.amazonaws.com"), ("X-Amz-Date", SUITE_AMZ_DATE)],
     );
-    assert!(by_key_case
-        .canonical_request
-        .contains("\nParam1=value1&Param2=value2\n"));
+    assert!(by_key_case.canonical_request.contains("\nParam1=value1&Param2=value2\n"));
     assert_eq!(
         by_key_case.signature,
         "b97d918cfa904a5beff61c982a1b6f458b799221646efd99d3219ec94cdf2500"
@@ -99,14 +91,9 @@ fn get_vanilla_query_order_matches_official_vectors() {
         "GET",
         "/",
         &[("Param1", "value2"), ("Param1", "Value1")],
-        &[
-            ("Host", "example.amazonaws.com"),
-            ("X-Amz-Date", SUITE_AMZ_DATE),
-        ],
+        &[("Host", "example.amazonaws.com"), ("X-Amz-Date", SUITE_AMZ_DATE)],
     );
-    assert!(by_value_order
-        .canonical_request
-        .contains("\nParam1=Value1&Param1=value2\n"));
+    assert!(by_value_order.canonical_request.contains("\nParam1=Value1&Param1=value2\n"));
     assert_eq!(
         by_value_order.signature,
         "eedbc4e291e521cf13422ffca22be7d2eb8146eecf653089df300a15b2382bd1"
@@ -128,9 +115,7 @@ fn duplicate_header_names_are_joined_in_order() {
         ],
     );
     assert_eq!(signature.signed_headers, "host;my-header1;x-amz-date");
-    assert!(signature
-        .canonical_request
-        .contains("my-header1:value2,value2,value1\n"));
+    assert!(signature.canonical_request.contains("my-header1:value2,value2,value1\n"));
     assert_eq!(
         signature.signature,
         "c9d5ea9f3f72853aea855b47ea873832890dbdd183b4468f858259531a5138ea"
@@ -170,10 +155,7 @@ fn s3_get_object_example_matches_documented_signature() {
 fn s3_put_object_example_keeps_preencoded_uri() {
     let body = b"Welcome to Amazon S3.";
     let payload_hash = sha256_hex(body);
-    assert_eq!(
-        payload_hash,
-        "44ce7dd67c959e0d3524ffac1771dfbba87d2b6b4b4e99e42034a8b803f8b072"
-    );
+    assert_eq!(payload_hash, "44ce7dd67c959e0d3524ffac1771dfbba87d2b6b4b4e99e42034a8b803f8b072");
     let signature = sign_request(&SignRequest {
         method: "PUT",
         // `test$file.text` 的 URI 编码形式：S3 规则不做二次编码。
@@ -288,9 +270,7 @@ fn presign_config() -> S3Config {
 }
 
 fn fixed_now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2013, 5, 24, 0, 0, 0)
-        .single()
-        .expect("合法时间")
+    Utc.with_ymd_and_hms(2013, 5, 24, 0, 0, 0).single().expect("合法时间")
 }
 
 #[test]
@@ -301,34 +281,17 @@ fn presign_get_contains_every_required_parameter() {
     let parsed = url::Url::parse(&url).expect("预签名 URL 必须合法");
 
     assert_eq!(parsed.scheme(), "https");
-    assert_eq!(
-        parsed.host_str(),
-        Some("examplebucket.s3.us-east-1.amazonaws.com")
-    );
+    assert_eq!(parsed.host_str(), Some("examplebucket.s3.us-east-1.amazonaws.com"));
     assert_eq!(parsed.path(), "/dir/test.txt");
 
-    let params: std::collections::BTreeMap<String, String> = parsed
-        .query_pairs()
-        .map(|(name, value)| (name.into_owned(), value.into_owned()))
-        .collect();
-    assert_eq!(
-        params.get("X-Amz-Algorithm").map(String::as_str),
-        Some("AWS4-HMAC-SHA256")
-    );
+    let params: std::collections::BTreeMap<String, String> =
+        parsed.query_pairs().map(|(name, value)| (name.into_owned(), value.into_owned())).collect();
+    assert_eq!(params.get("X-Amz-Algorithm").map(String::as_str), Some("AWS4-HMAC-SHA256"));
     assert_eq!(params.get("X-Amz-Expires").map(String::as_str), Some("900"));
-    assert_eq!(
-        params.get("X-Amz-SignedHeaders").map(String::as_str),
-        Some("host")
-    );
+    assert_eq!(params.get("X-Amz-SignedHeaders").map(String::as_str), Some("host"));
     let credential = params.get("X-Amz-Credential").expect("缺少凭据");
-    assert!(
-        credential.starts_with("AKIAIOSFODNN7EXAMPLE/"),
-        "{credential}"
-    );
-    assert!(
-        credential.ends_with("/us-east-1/s3/aws4_request"),
-        "{credential}"
-    );
+    assert!(credential.starts_with("AKIAIOSFODNN7EXAMPLE/"), "{credential}");
+    assert!(credential.ends_with("/us-east-1/s3/aws4_request"), "{credential}");
     assert_eq!(credential.rsplit('/').count(), 5, "{credential}");
     let signature = params.get("X-Amz-Signature").expect("缺少签名");
     assert_eq!(signature.len(), 64);
@@ -365,10 +328,7 @@ fn presign_is_reproducible_and_method_specific() {
     let key = ObjectKey::new("test.txt").expect("合法键");
     let options = PresignOptions::get(86400).at(fixed_now());
     let first = presign_url(&config, &key, &options).expect("预签名必须成功");
-    assert_eq!(
-        first,
-        presign_url(&config, &key, &options).expect("预签名必须成功")
-    );
+    assert_eq!(first, presign_url(&config, &key, &options).expect("预签名必须成功"));
 
     // 固定时钟锁定完整 URL（含查询串顺序、编码与签名）。
     assert_eq!(
@@ -394,10 +354,8 @@ fn presign_is_reproducible_and_method_specific() {
 
 #[test]
 fn presign_honors_session_token_and_addressing_style() {
-    let with_token = S3Config {
-        session_token: Some("session-token".to_owned()),
-        ..presign_config()
-    };
+    let with_token =
+        S3Config { session_token: Some("session-token".to_owned()), ..presign_config() };
     let key = ObjectKey::new("test.txt").expect("合法键");
     let url = presign_get(&with_token, &key, 60).expect("预签名必须成功");
     assert!(url.contains("X-Amz-Security-Token=session-token"), "{url}");

@@ -36,19 +36,13 @@ impl ObjectKey {
             return Err(S3Error::InvalidObjectKey("对象键不能为空".to_owned()));
         }
         if key.starts_with('/') {
-            return Err(S3Error::InvalidObjectKey(
-                "对象键不能以 `/` 开头".to_owned(),
-            ));
+            return Err(S3Error::InvalidObjectKey("对象键不能以 `/` 开头".to_owned()));
         }
         if key.contains("..") {
-            return Err(S3Error::InvalidObjectKey(
-                "对象键不能包含 `..` 路径片段".to_owned(),
-            ));
+            return Err(S3Error::InvalidObjectKey("对象键不能包含 `..` 路径片段".to_owned()));
         }
         if key.chars().any(char::is_control) {
-            return Err(S3Error::InvalidObjectKey(
-                "对象键不能包含控制字符".to_owned(),
-            ));
+            return Err(S3Error::InvalidObjectKey("对象键不能包含控制字符".to_owned()));
         }
         if key.len() > MAX_OBJECT_KEY_BYTES {
             return Err(S3Error::InvalidObjectKey(format!(
@@ -109,10 +103,7 @@ impl ObjectMeta {
     /// 以键构造空元数据（其余字段为 `None` / `0` / 空映射）。
     #[must_use]
     pub fn new(key: impl Into<String>) -> Self {
-        Self {
-            key: key.into(),
-            ..Self::default()
-        }
+        Self { key: key.into(), ..Self::default() }
     }
 
     /// 设置对象字节数。
@@ -146,10 +137,8 @@ impl ObjectMeta {
     /// 整体设置用户自定义元数据（键名归一化为 ASCII 小写）。
     #[must_use]
     pub fn with_user_metadata(mut self, metadata: BTreeMap<String, String>) -> Self {
-        self.user_metadata = metadata
-            .into_iter()
-            .map(|(key, value)| (key.to_ascii_lowercase(), value))
-            .collect();
+        self.user_metadata =
+            metadata.into_iter().map(|(key, value)| (key.to_ascii_lowercase(), value)).collect();
         self
     }
 
@@ -160,17 +149,14 @@ impl ObjectMeta {
         key: impl Into<String>,
         value: impl Into<String>,
     ) -> Self {
-        self.user_metadata
-            .insert(key.into().to_ascii_lowercase(), value.into());
+        self.user_metadata.insert(key.into().to_ascii_lowercase(), value.into());
         self
     }
 
     /// 按大小写不敏感键名读取单条用户元数据（无需带 `x-amz-meta-` 前缀）。
     #[must_use]
     pub fn user_metadata(&self, key: &str) -> Option<&str> {
-        self.user_metadata
-            .get(&key.to_ascii_lowercase())
-            .map(String::as_str)
+        self.user_metadata.get(&key.to_ascii_lowercase()).map(String::as_str)
     }
 }
 
@@ -222,9 +208,7 @@ impl UploadOptions {
     /// 追加一条自定义元数据。
     #[must_use]
     pub fn push_metadata(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
-        self.metadata
-            .get_or_insert_with(Vec::new)
-            .push((name.into(), value.into()));
+        self.metadata.get_or_insert_with(Vec::new).push((name.into(), value.into()));
         self
     }
 
@@ -265,39 +249,27 @@ impl UploadOptions {
             headers.push(("x-amz-storage-class".to_owned(), storage_class.clone()));
         }
         if self.if_none_match.is_some() && self.if_match.is_some() {
-            return Err(S3Error::Config(
-                "If-None-Match 与 If-Match 不能同时设置".to_owned(),
-            ));
+            return Err(S3Error::Config("If-None-Match 与 If-Match 不能同时设置".to_owned()));
         }
         if let Some(value) = &self.if_none_match {
-            headers.push((
-                "if-none-match".to_owned(),
-                precondition_header_value(value)?,
-            ));
+            headers.push(("if-none-match".to_owned(), precondition_header_value(value)?));
         }
         if let Some(value) = &self.if_match {
             headers.push(("if-match".to_owned(), precondition_header_value(value)?));
         }
         for (name, value) in self.metadata.iter().flatten() {
             if name.is_empty()
-                || !name
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
             {
                 return Err(S3Error::Config(
                     "自定义元数据键名只允许 ASCII 字母、数字、`-` 与 `_`".to_owned(),
                 ));
             }
             if value.chars().any(char::is_control) {
-                return Err(S3Error::Config(
-                    "自定义元数据取值不能包含控制字符".to_owned(),
-                ));
+                return Err(S3Error::Config("自定义元数据取值不能包含控制字符".to_owned()));
             }
             // SigV4 规范头名必须小写；保持与 `object_meta_from_headers` 读取键一致。
-            headers.push((
-                format!("x-amz-meta-{}", name.to_ascii_lowercase()),
-                value.clone(),
-            ));
+            headers.push((format!("x-amz-meta-{}", name.to_ascii_lowercase()), value.clone()));
         }
         Ok(headers)
     }
@@ -327,9 +299,7 @@ impl UploadOptions {
 fn precondition_header_value(value: &str) -> S3Result<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() || trimmed.chars().any(char::is_control) {
-        return Err(S3Error::Config(
-            "条件写头取值不能为空或含控制字符".to_owned(),
-        ));
+        return Err(S3Error::Config("条件写头取值不能为空或含控制字符".to_owned()));
     }
     Ok(trimmed.to_owned())
 }
@@ -359,9 +329,7 @@ impl DownloadOptions {
     /// 构造带范围下载的选项。
     #[must_use]
     pub fn with_range(start: u64, end: u64) -> Self {
-        Self {
-            range: Some((start, end)),
-        }
+        Self { range: Some((start, end)) }
     }
 
     /// 转换为 `Range` 头取值；起点大于终点时返回 `None`（由调用方拒绝）。
@@ -459,65 +427,39 @@ mod tests {
             .push_metadata("created_at", "2026-12-08T00:00:00Z")
             .push_metadata("schema_version", "1");
 
-        let headers = options
-            .additional_headers()
-            .expect("8 个标准元数据键应通过");
+        let headers = options.additional_headers().expect("8 个标准元数据键应通过");
         assert_eq!(
             headers,
             vec![
-                (
-                    "x-amz-meta-sha256".to_owned(),
-                    "abcdef0123456789".to_owned()
-                ),
-                (
-                    "x-amz-meta-content_type".to_owned(),
-                    "application/json".to_owned()
-                ),
-                (
-                    "x-amz-meta-artifact_kind".to_owned(),
-                    "quote_snapshot".to_owned()
-                ),
+                ("x-amz-meta-sha256".to_owned(), "abcdef0123456789".to_owned()),
+                ("x-amz-meta-content_type".to_owned(), "application/json".to_owned()),
+                ("x-amz-meta-artifact_kind".to_owned(), "quote_snapshot".to_owned()),
                 ("x-amz-meta-provider_symbol".to_owned(), "^GSPC".to_owned()),
                 ("x-amz-meta-request_id".to_owned(), "req-001".to_owned()),
                 ("x-amz-meta-client_version".to_owned(), "0.1.0".to_owned()),
-                (
-                    "x-amz-meta-created_at".to_owned(),
-                    "2026-12-08T00:00:00Z".to_owned()
-                ),
+                ("x-amz-meta-created_at".to_owned(), "2026-12-08T00:00:00Z".to_owned()),
                 ("x-amz-meta-schema_version".to_owned(), "1".to_owned()),
             ]
         );
 
         let normalized = options.normalized_user_metadata();
         assert_eq!(normalized.len(), 8);
-        assert_eq!(
-            normalized.get("artifact_kind").map(String::as_str),
-            Some("quote_snapshot")
-        );
-        assert_eq!(
-            normalized.get("provider_symbol").map(String::as_str),
-            Some("^GSPC")
-        );
+        assert_eq!(normalized.get("artifact_kind").map(String::as_str), Some("quote_snapshot"));
+        assert_eq!(normalized.get("provider_symbol").map(String::as_str), Some("^GSPC"));
 
         for invalid_key in ["", "bad key", "a/b", "a:b", "a\nb", "a\0b", "键", "a.b"] {
             let err = UploadOptions::default()
                 .push_metadata(invalid_key, "ok")
                 .additional_headers()
                 .expect_err("非法元数据键必须拒绝");
-            assert!(
-                matches!(err, S3Error::Config(_)),
-                "key={invalid_key:?} err={err:?}"
-            );
+            assert!(matches!(err, S3Error::Config(_)), "key={invalid_key:?} err={err:?}");
         }
         for invalid_value in ["a\rb", "a\nb", "a\0b"] {
             let err = UploadOptions::default()
                 .push_metadata("valid_key", invalid_value)
                 .additional_headers()
                 .expect_err("含控制字符的元数据值必须拒绝");
-            assert!(
-                matches!(err, S3Error::Config(_)),
-                "value={invalid_value:?} err={err:?}"
-            );
+            assert!(matches!(err, S3Error::Config(_)), "value={invalid_value:?} err={err:?}");
         }
     }
 
@@ -552,28 +494,17 @@ mod tests {
             replace.additional_headers().expect("If-Match"),
             vec![("if-match".to_owned(), "\"abc\"".to_owned())]
         );
-        let both = UploadOptions::default()
-            .with_if_none_match("*")
-            .with_if_match("\"abc\"");
+        let both = UploadOptions::default().with_if_none_match("*").with_if_match("\"abc\"");
         assert!(matches!(both.additional_headers(), Err(S3Error::Config(_))));
         let empty = UploadOptions::default().with_if_none_match("   ");
-        assert!(matches!(
-            empty.additional_headers(),
-            Err(S3Error::Config(_))
-        ));
+        assert!(matches!(empty.additional_headers(), Err(S3Error::Config(_))));
         let control = UploadOptions::default().with_if_match("a\nb");
-        assert!(matches!(
-            control.additional_headers(),
-            Err(S3Error::Config(_))
-        ));
+        assert!(matches!(control.additional_headers(), Err(S3Error::Config(_))));
     }
 
     #[test]
     fn download_options_range_header() {
-        assert_eq!(
-            DownloadOptions::with_range(0, 9).range_header().as_deref(),
-            Some("bytes=0-9")
-        );
+        assert_eq!(DownloadOptions::with_range(0, 9).range_header().as_deref(), Some("bytes=0-9"));
         assert!(DownloadOptions::default().range_header().is_none());
         // 起点大于终点：拒绝生成（而非构造一个非法 Range 头）。
         assert!(DownloadOptions::with_range(9, 0).range_header().is_none());

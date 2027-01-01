@@ -76,10 +76,7 @@ use objectx::s3::{
 
 /// 当前时刻的纳秒数（用于构造进程内唯一前缀）。
 fn nanos() -> u128 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("系统时间应晚于 UNIX_EPOCH")
-        .as_nanos()
+    SystemTime::now().duration_since(UNIX_EPOCH).expect("系统时间应晚于 UNIX_EPOCH").as_nanos()
 }
 
 /// 清扫前缀包含本次运行的时间戳，避免 PID 复用时碰到以前的对象。
@@ -140,10 +137,7 @@ async fn live_config_from_env_toml_builder_and_endpoints() {
     assert!(!config.region.is_empty(), "环境变量必须提供 region");
     config.validate().expect("环境变量配置必须通过完整校验");
     if config.endpoint.is_none() {
-        assert_eq!(
-            config.effective_endpoint(),
-            aws_endpoint_for_region(&config.region)
-        );
+        assert_eq!(config.effective_endpoint(), aws_endpoint_for_region(&config.region));
     }
     let bucket_url = config.bucket_url();
     let endpoint = url::Url::parse(&config.effective_endpoint()).expect("合法 endpoint");
@@ -154,10 +148,7 @@ async fn live_config_from_env_toml_builder_and_endpoints() {
         assert_eq!(bucket.host_str(), Some(endpoint_host));
         assert_eq!(bucket.path(), format!("/{}", config.bucket));
     } else {
-        assert_eq!(
-            bucket.host_str(),
-            Some(format!("{}.{endpoint_host}", config.bucket).as_str())
-        );
+        assert_eq!(bucket.host_str(), Some(format!("{}.{endpoint_host}", config.bucket).as_str()));
     }
     let endpoint = config.effective_endpoint();
     let key = ObjectKey::new("dir/a b.txt").expect("合法键");
@@ -213,20 +204,13 @@ async fn live_config_from_env_toml_builder_and_endpoints() {
 #[tokio::test]
 #[ignore = "需要真实 AWS S3 与 FOUNDATIONX_OBJECTX_S3_* 环境变量"]
 async fn live_client_connect_ping_health() {
-    let client = S3Client::connect(env_config())
-        .await
-        .expect("connect 必须成功（不发网络请求）");
+    let client = S3Client::connect(env_config()).await.expect("connect 必须成功（不发网络请求）");
     client.ping().await.expect("真实桶 HEAD 探测必须成功");
 
-    let from_env = S3Client::connect_from_env()
-        .await
-        .expect("connect_from_env 必须成功");
+    let from_env = S3Client::connect_from_env().await.expect("connect_from_env 必须成功");
     from_env.ping().await.expect("ping 必须成功");
     assert!(
-        from_env
-            .bucket_exists()
-            .await
-            .expect("专用测试桶的 HEAD 必须通过鉴权"),
+        from_env.bucket_exists().await.expect("专用测试桶的 HEAD 必须通过鉴权"),
         "专用测试桶必须已创建"
     );
 
@@ -234,11 +218,7 @@ async fn live_client_connect_ping_health() {
     assert!(health.healthy, "真实桶必须健康");
     assert_eq!(health.bucket, client.config().bucket);
     assert_eq!(health.endpoint, client.config().effective_endpoint());
-    assert!(
-        health.latency_ms < 10_000,
-        "RTT 应有界: {}ms",
-        health.latency_ms
-    );
+    assert!(health.latency_ms < 10_000, "RTT 应有界: {}ms", health.latency_ms);
 
     // Debug 不含 secret；clone 共享同一份配置与连接池。
     let debug = format!("{client:?}");
@@ -254,9 +234,7 @@ async fn live_client_connect_ping_health() {
 #[tokio::test]
 #[ignore = "需要真实 AWS S3 与 FOUNDATIONX_OBJECTX_S3_* 环境变量"]
 async fn live_put_get_head_delete_roundtrip() {
-    let client = S3Client::connect(env_config())
-        .await
-        .expect("connect 必须成功");
+    let client = S3Client::connect(env_config()).await.expect("connect 必须成功");
     let dir = unique_dir("roundtrip");
     let key_str = format!("{dir}a.txt");
     let key_missing_str = format!("{dir}missing.txt");
@@ -269,10 +247,7 @@ async fn live_put_get_head_delete_roundtrip() {
         .with_content_type("text/plain")
         .with_storage_class("STANDARD")
         .push_metadata("team", "bytechainx-e2e");
-    let put_meta = client
-        .put_object(&key, body.clone(), &options)
-        .await
-        .expect("上传必须成功");
+    let put_meta = client.put_object(&key, body.clone(), &options).await.expect("上传必须成功");
     assert_eq!(put_meta.key, key_str);
     assert_eq!(put_meta.size, u64::try_from(body.len()).unwrap_or(u64::MAX));
     assert!(put_meta.etag.is_some(), "上传响应必须带 ETag");
@@ -287,10 +262,8 @@ async fn live_put_get_head_delete_roundtrip() {
     assert_eq!(head.content_type.as_deref(), Some("text/plain"));
 
     // get 全量：元数据 + 字节流逐块消费（流结束后可重复 poll 由单测覆盖）。
-    let (meta, mut stream) = client
-        .get_object(&key, &DownloadOptions::default())
-        .await
-        .expect("下载必须成功");
+    let (meta, mut stream) =
+        client.get_object(&key, &DownloadOptions::default()).await.expect("下载必须成功");
     assert_eq!(meta.key, key_str);
     assert_eq!(meta.size, u64::try_from(body.len()).unwrap_or(u64::MAX));
     assert_eq!(meta.etag, put_meta.etag);
@@ -317,10 +290,7 @@ async fn live_put_get_head_delete_roundtrip() {
 
     // 负向：缺失对象 → Backend 404 / NoSuchKey（真实错误体经 parse_error_code_message
     // 解析），且不可重试；head 同样报错。
-    let error = client
-        .get_object_bytes(&key_missing)
-        .await
-        .expect_err("缺失对象必须报错");
+    let error = client.get_object_bytes(&key_missing).await.expect_err("缺失对象必须报错");
     match &error {
         S3Error::Backend { status, code, .. } => {
             assert_eq!(*status, 404);
@@ -329,18 +299,12 @@ async fn live_put_get_head_delete_roundtrip() {
         other => panic!("意外的错误类型: {other:?}"),
     }
     assert!(!error.is_retryable());
-    assert!(
-        client.head_object(&key_missing).await.is_err(),
-        "HEAD 缺失对象必须报错"
-    );
+    assert!(client.head_object(&key_missing).await.is_err(), "HEAD 缺失对象必须报错");
 
     // delete：先删存在的键，再验证幂等（S3 对缺失键同样返回成功）。
     client.delete_object(&key).await.expect("删除必须成功");
     client.delete_object(&key).await.expect("删除必须幂等");
-    assert!(
-        client.get_object_bytes(&key).await.is_err(),
-        "删除后不得再读到"
-    );
+    assert!(client.get_object_bytes(&key).await.is_err(), "删除后不得再读到");
 
     cleanup(&client, &[key, key_missing]).await;
 }
@@ -350,15 +314,11 @@ async fn live_put_get_head_delete_roundtrip() {
 #[tokio::test]
 #[ignore = "需要真实 AWS S3 与 FOUNDATIONX_OBJECTX_S3_* 环境变量"]
 async fn live_batch_objects_roundtrip() {
-    let client = S3Client::connect(env_config())
-        .await
-        .expect("connect 必须成功");
+    let client = S3Client::connect(env_config()).await.expect("connect 必须成功");
     let dir = unique_dir("batch");
     let names = ["a.txt", "b.txt", "c.txt"];
-    let keys: Vec<ObjectKey> = names
-        .iter()
-        .map(|name| ObjectKey::new(format!("{dir}{name}")).expect("合法键"))
-        .collect();
+    let keys: Vec<ObjectKey> =
+        names.iter().map(|name| ObjectKey::new(format!("{dir}{name}")).expect("合法键")).collect();
     let bodies: Vec<Bytes> = names
         .iter()
         .enumerate()
@@ -382,25 +342,17 @@ async fn live_batch_objects_roundtrip() {
     }
 
     // range 选项对批量逐项生效：bytes=0-3 → 闭区间 4 字节。
-    let ranged = client
-        .get_objects(&keys, &DownloadOptions::with_range(0, 3))
-        .await;
+    let ranged = client.get_objects(&keys, &DownloadOptions::with_range(0, 3)).await;
     for (item, body) in ranged.iter().zip(bodies.iter()) {
         let (_, fetched) = item.result.as_ref().expect("范围批量 get 必须成功");
         assert_eq!(fetched.as_ref(), &body[..4]);
     }
 
-    let deleted = client
-        .delete_objects(&keys)
-        .await
-        .expect("批量删除必须成功");
+    let deleted = client.delete_objects(&keys).await.expect("批量删除必须成功");
     assert_eq!(deleted.deleted.len(), keys.len());
     assert!(deleted.errors.is_empty(), "逐键错误必须为空: {deleted:?}");
     for key in &keys {
-        assert!(
-            client.get_object_bytes(key).await.is_err(),
-            "批量删除后不得再读到 {key}"
-        );
+        assert!(client.get_object_bytes(key).await.is_err(), "批量删除后不得再读到 {key}");
     }
 
     cleanup(&client, &keys).await;
@@ -410,9 +362,7 @@ async fn live_batch_objects_roundtrip() {
 #[tokio::test]
 #[ignore = "需要真实 AWS S3 与 FOUNDATIONX_OBJECTX_S3_* 环境变量"]
 async fn live_put_object_stream() {
-    let client = S3Client::connect(env_config())
-        .await
-        .expect("connect 必须成功");
+    let client = S3Client::connect(env_config()).await.expect("connect 必须成功");
     let dir = unique_dir("stream");
     let key_str = format!("{dir}blob.bin");
     let key_chunked_str = format!("{dir}chunked.bin");
@@ -422,11 +372,7 @@ async fn live_put_object_stream() {
     // 三个连续数据块走一次 PUT，并在读回后独立校验大小、ETag 和 SHA-256。
     let payload = Bytes::from(vec![7u8; 64 * 1024]);
     let expected_size = u64::try_from(payload.len()).expect("长度可表示为 u64");
-    let chunks = [
-        payload.slice(..8192),
-        payload.slice(8192..32768),
-        payload.slice(32768..),
-    ];
+    let chunks = [payload.slice(..8192), payload.slice(8192..32768), payload.slice(32768..)];
     let meta = client
         .put_object_stream(
             &key,
@@ -457,16 +403,11 @@ async fn live_put_object_stream() {
         Ok(meta) => {
             assert_eq!(meta.size, 0, "0 表示调用方未提供长度");
             assert_eq!(
-                client
-                    .get_object_bytes(&key_chunked)
-                    .await
-                    .expect("读回无长度上传"),
+                client.get_object_bytes(&key_chunked).await.expect("读回无长度上传"),
                 chunked
             );
         }
-        Err(S3Error::Backend {
-            status: 411 | 501, ..
-        }) => {
+        Err(S3Error::Backend { status: 411 | 501, .. }) => {
             assert!(matches!(
                 client.head_object(&key_chunked).await,
                 Err(S3Error::Backend { status: 404, .. })
@@ -483,9 +424,7 @@ async fn live_put_object_stream() {
 #[tokio::test]
 #[ignore = "需要真实 AWS S3 与 FOUNDATIONX_OBJECTX_S3_* 环境变量"]
 async fn live_list_objects_pagination() {
-    let client = S3Client::connect(env_config())
-        .await
-        .expect("connect 必须成功");
+    let client = S3Client::connect(env_config()).await.expect("connect 必须成功");
     let dir = unique_dir("list");
     let names = ["a.txt", "b.txt", "c.txt"];
     let mut keys = Vec::new();
@@ -493,11 +432,7 @@ async fn live_list_objects_pagination() {
         let key_str = format!("{dir}{name}");
         let key = ObjectKey::new(&key_str).expect("合法键");
         client
-            .put_object(
-                &key,
-                Bytes::from(format!("page-{i}")),
-                &UploadOptions::default(),
-            )
+            .put_object(&key, Bytes::from(format!("page-{i}")), &UploadOptions::default())
             .await
             .expect("预置对象必须成功");
         keys.push(key);
@@ -513,11 +448,7 @@ async fn live_list_objects_pagination() {
             .expect("列举必须成功");
         assert!(page.keys.len() <= 1, "max_keys=1 时每页至多 1 条");
         for meta in &page.keys {
-            assert!(
-                meta.key.starts_with(&dir),
-                "只允许看到自己前缀内的键: {}",
-                meta.key
-            );
+            assert!(meta.key.starts_with(&dir), "只允许看到自己前缀内的键: {}", meta.key);
             seen.push(meta.key.clone());
         }
         if !page.is_truncated {
@@ -548,20 +479,14 @@ async fn live_list_objects_pagination() {
 #[tokio::test]
 #[ignore = "需要真实 AWS S3 与 FOUNDATIONX_OBJECTX_S3_* 环境变量"]
 async fn live_retry_and_error_surface() {
-    let client = S3Client::connect(env_config())
-        .await
-        .expect("connect 必须成功");
+    let client = S3Client::connect(env_config()).await.expect("connect 必须成功");
     let dir = unique_dir("retry");
     let key_str = format!("{dir}probe.txt");
     let key_missing_str = format!("{dir}missing.txt");
     let key = ObjectKey::new(&key_str).expect("合法键");
     let key_missing = ObjectKey::new(&key_missing_str).expect("合法键");
     client
-        .put_object(
-            &key,
-            Bytes::from_static(b"retry-probe"),
-            &UploadOptions::default(),
-        )
+        .put_object(&key, Bytes::from_static(b"retry-probe"), &UploadOptions::default())
         .await
         .expect("预置对象必须成功");
 
@@ -569,11 +494,9 @@ async fn live_retry_and_error_surface() {
     assert!(fast.validate().is_ok());
 
     // 成功路径读取已签名上传的对象，避免将探活的权限容忍误判成凭据有效。
-    let readback = with_retry(&fast, "live-get", || async {
-        client.get_object_bytes(&key).await
-    })
-    .await
-    .expect("with_retry 成功路径必须成功");
+    let readback = with_retry(&fast, "live-get", || async { client.get_object_bytes(&key).await })
+        .await
+        .expect("with_retry 成功路径必须成功");
     assert_eq!(readback, Bytes::from_static(b"retry-probe"));
 
     // 不可重试错误（真实 404）：立即返回，只尝试一次。
@@ -594,11 +517,7 @@ async fn live_retry_and_error_surface() {
     })
     .await;
     assert!(matches!(result, Err(S3Error::Connection(_))));
-    assert_eq!(
-        attempts_flaky.get(),
-        fast.max_attempts,
-        "可重试错误必须重试到上限"
-    );
+    assert_eq!(attempts_flaky.get(), fast.max_attempts, "可重试错误必须重试到上限");
 
     // with_retry_deadline：成功路径。
     with_retry_deadline(&fast, "live-ping-dl", Duration::from_secs(30), || async {
@@ -627,10 +546,7 @@ async fn live_retry_and_error_surface() {
     assert!(!is_s3_retryable(&S3Error::Config("x".into())));
 
     // 真实 404 错误：is_retryable 判永久故障；Display 含状态码与错误码、不含 secret。
-    let not_found = client
-        .get_object_bytes(&key_missing)
-        .await
-        .expect_err("缺失对象必须报错");
+    let not_found = client.get_object_bytes(&key_missing).await.expect_err("缺失对象必须报错");
     assert!(!is_s3_retryable(&not_found));
     assert!(!not_found.is_retryable());
     let rendered = not_found.to_string();
@@ -645,15 +561,11 @@ async fn live_retry_and_error_surface() {
 #[tokio::test]
 #[ignore = "需要真实 AWS S3 与 FOUNDATIONX_OBJECTX_S3_* 环境变量"]
 async fn z_live_cleanup_sweep_no_residual() {
-    let client = S3Client::connect(env_config())
-        .await
-        .expect("connect 必须成功");
+    let client = S3Client::connect(env_config()).await.expect("connect 必须成功");
     let deleted = sweep_run_prefix(&client).await;
 
-    let leftover = client
-        .list_objects_v2(Some(run_prefix()), None, Some(1))
-        .await
-        .expect("复查列举必须成功");
+    let leftover =
+        client.list_objects_v2(Some(run_prefix()), None, Some(1)).await.expect("复查列举必须成功");
     assert!(
         leftover.keys.is_empty() && !leftover.is_truncated,
         "清扫后不得有残留（本次清扫删除 {deleted} 个对象）"

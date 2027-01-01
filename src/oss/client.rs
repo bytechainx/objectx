@@ -246,19 +246,13 @@ fn parse_list_result(bytes: &[u8]) -> OssResult<ListPage> {
             }
             Ok(Event::Eof) => break,
             Err(error) => {
-                return Err(OssError::Serialization(format!(
-                    "oss list XML 解析失败: {error}"
-                )));
+                return Err(OssError::Serialization(format!("oss list XML 解析失败: {error}")));
             }
             _ => {}
         }
         buf.clear();
     }
-    Ok(ListPage {
-        keys,
-        next_token,
-        truncated,
-    })
+    Ok(ListPage { keys, next_token, truncated })
 }
 
 /// 校验 multipart 计划并返回分片数。
@@ -286,15 +280,9 @@ fn validate_multipart_plan(object_size: usize, part_size: usize) -> OssResult<us
 }
 
 fn remaining_deadline(started: Instant, total: Duration, op: &str) -> OssResult<Duration> {
-    total
-        .checked_sub(started.elapsed())
-        .filter(|remaining| !remaining.is_zero())
-        .ok_or_else(|| {
-            OssError::Timeout(format!(
-                "oss {op} 超过 multipart 总 deadline {}ms",
-                total.as_millis()
-            ))
-        })
+    total.checked_sub(started.elapsed()).filter(|remaining| !remaining.is_zero()).ok_or_else(|| {
+        OssError::Timeout(format!("oss {op} 超过 multipart 总 deadline {}ms", total.as_millis()))
+    })
 }
 
 fn mark_unknown_initiate_orphan_risk(error: OssError) -> OssError {
@@ -345,9 +333,7 @@ mod tests {
     #[tokio::test]
     async fn http_client_does_not_follow_redirects() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("本机监听");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("本机监听");
         let address = listener.local_addr().expect("本机地址");
         let server = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.expect("接受连接");
@@ -360,11 +346,8 @@ mod tests {
         });
         let client = OssClient::new(loopback_config()).expect("客户端");
         let http = &client.inner.http;
-        let response = http
-            .get(format!("http://{address}/original-key"))
-            .send()
-            .await
-            .expect("收到原始响应");
+        let response =
+            http.get(format!("http://{address}/original-key")).send().await.expect("收到原始响应");
         assert_eq!(response.status(), reqwest::StatusCode::FOUND);
         assert_eq!(response.url().path(), "/original-key");
         server.await.expect("服务完成");
@@ -382,20 +365,12 @@ mod tests {
     fn virtual_host_builds() {
         let url = virtual_host_base("https://oss-ap-northeast-1.aliyuncs.com", "x-go")
             .expect("virtual host");
+        assert_eq!(url.as_str(), "https://x-go.oss-ap-northeast-1.aliyuncs.com/");
         assert_eq!(
-            url.as_str(),
-            "https://x-go.oss-ap-northeast-1.aliyuncs.com/"
-        );
-        assert_eq!(
-            virtual_host_base("http://localhost:9000", "b")
-                .expect("http")
-                .as_str(),
+            virtual_host_base("http://localhost:9000", "b").expect("http").as_str(),
             "http://b.localhost:9000/"
         );
-        assert!(
-            virtual_host_base("oss.example.com", "b").is_err(),
-            "缺少 scheme"
-        );
+        assert!(virtual_host_base("oss.example.com", "b").is_err(), "缺少 scheme");
         // IP 端点无法承载虚拟主机风格前缀 → fail-closed 并给出可操作提示
         let error = virtual_host_base("http://127.0.0.1:9000", "b").expect_err("IP endpoint");
         assert!(error.to_string().contains("虚拟主机"), "{error}");
@@ -406,10 +381,7 @@ mod tests {
     fn object_url_nested() {
         let base = Url::parse("https://b.oss.example.com").expect("base");
         let url = object_url(&base, "infra-draft/a/b.txt").expect("object url");
-        assert_eq!(
-            url.as_str(),
-            "https://b.oss.example.com/infra-draft/a/b.txt"
-        );
+        assert_eq!(url.as_str(), "https://b.oss.example.com/infra-draft/a/b.txt");
     }
 
     #[test]
@@ -465,10 +437,7 @@ mod tests {
   <Key>k</Key>
   <UploadId>0004B9894A22E5B1888A1E29F8236E2D</UploadId>
 </InitiateMultipartUploadResult>"#;
-        assert_eq!(
-            parse_upload_id(xml).expect("upload id"),
-            "0004B9894A22E5B1888A1E29F8236E2D"
-        );
+        assert_eq!(parse_upload_id(xml).expect("upload id"), "0004B9894A22E5B1888A1E29F8236E2D");
         assert!(parse_upload_id("<root/>").is_err());
         assert!(parse_upload_id("<UploadId>&xxe;</UploadId>").is_err());
     }
@@ -536,10 +505,7 @@ mod tests {
         assert!(validate_part_number(0).is_err());
         validate_part_number(MAX_PART_NUMBER).expect("max");
         assert!(validate_part_number(MAX_PART_NUMBER + 1).is_err());
-        assert_eq!(
-            usize::try_from(MAX_PART_NUMBER).expect("cast"),
-            MAX_MULTIPART_PARTS
-        );
+        assert_eq!(usize::try_from(MAX_PART_NUMBER).expect("cast"), MAX_MULTIPART_PARTS);
 
         validate_complete_parts(&[(1, "e1".into()), (2, "e2".into())]).expect("ok");
         assert!(validate_complete_parts(&[]).is_err());
@@ -608,19 +574,14 @@ mod tests {
         let remaining =
             remaining_deadline(Instant::now(), Duration::from_secs(5), "put").expect("remaining");
         assert!(remaining > Duration::ZERO);
-        let spent = Instant::now()
-            .checked_sub(Duration::from_secs(10))
-            .expect("clock");
+        let spent = Instant::now().checked_sub(Duration::from_secs(10)).expect("clock");
         assert!(remaining_deadline(spent, Duration::from_millis(1), "put").is_err());
     }
 
     #[test]
     fn oss_headers_are_canonicalized_and_signed() {
         let mut none = HeaderMap::new();
-        assert_eq!(
-            apply_oss_headers(&mut none, false, None, false).expect("empty"),
-            ""
-        );
+        assert_eq!(apply_oss_headers(&mut none, false, None, false).expect("empty"), "");
         assert!(none.is_empty());
 
         let mut sse_only = HeaderMap::new();
@@ -644,8 +605,7 @@ mod tests {
             "x-oss-security-token:sts-token\nx-oss-server-side-encryption:AES256\n"
         );
         assert_eq!(
-            both.get("x-oss-security-token")
-                .and_then(|value| value.to_str().ok()),
+            both.get("x-oss-security-token").and_then(|value| value.to_str().ok()),
             Some("sts-token")
         );
     }
@@ -671,38 +631,18 @@ mod tests {
             false,
         )
         .expect("headers");
-        let date = headers
-            .get(DATE)
-            .and_then(|value| value.to_str().ok())
-            .expect("date");
-        let plain = sign_v1(
-            "secret",
-            "PUT",
-            "",
-            "application/octet-stream",
-            date,
-            "",
-            "/bucket/key",
-        );
+        let date = headers.get(DATE).and_then(|value| value.to_str().ok()).expect("date");
+        let plain =
+            sign_v1("secret", "PUT", "", "application/octet-stream", date, "", "/bucket/key");
         assert_eq!(authorization_of(&headers), format!("OSS id:{plain}"));
 
         // 带 STS token：签名内容必须包含该头
         let with_token =
             signed_headers("id", "secret", Some("sts"), "GET", "", "/bucket/key", false)
                 .expect("headers");
-        let date = with_token
-            .get(DATE)
-            .and_then(|value| value.to_str().ok())
-            .expect("date");
-        let signed = sign_v1(
-            "secret",
-            "GET",
-            "",
-            "",
-            date,
-            "x-oss-security-token:sts\n",
-            "/bucket/key",
-        );
+        let date = with_token.get(DATE).and_then(|value| value.to_str().ok()).expect("date");
+        let signed =
+            sign_v1("secret", "GET", "", "", date, "x-oss-security-token:sts\n", "/bucket/key");
         assert_eq!(authorization_of(&with_token), format!("OSS id:{signed}"));
         assert_ne!(plain, signed, "STS token 必须改变签名");
     }
@@ -721,10 +661,7 @@ mod tests {
         assert_eq!(meta.version_id.as_deref(), Some("v1"));
         assert_eq!(meta.checksum.as_deref(), Some("1234"));
         assert_eq!(meta.content_type.as_deref(), Some("text/plain"));
-        assert_eq!(
-            object_meta_from_headers(&HeaderMap::new()),
-            ObjectMeta::default()
-        );
+        assert_eq!(object_meta_from_headers(&HeaderMap::new()), ObjectMeta::default());
     }
 
     fn loopback_config() -> OssConfig {
@@ -750,10 +687,7 @@ mod tests {
             .expect("config");
         let client = OssClient::new(config).expect("client");
         let permit = client.acquire().await.expect("first permit");
-        let error = client
-            .acquire()
-            .await
-            .expect_err("second permit must time out");
+        let error = client.acquire().await.expect_err("second permit must time out");
         assert!(matches!(error, OssError::Timeout(_)));
         drop(permit);
         let _permit = client.acquire().await.expect("permit released");
@@ -766,10 +700,7 @@ mod tests {
         client.close();
         client.close();
         assert!(client.is_closed());
-        let error = client
-            .acquire()
-            .await
-            .expect_err("closed client must reject acquire");
+        let error = client.acquire().await.expect_err("closed client must reject acquire");
         assert!(matches!(error, OssError::Unsupported(_)));
         assert!(!error.is_retryable());
     }
@@ -785,16 +716,9 @@ mod tests {
     fn orphan_registry_capacity_and_overflow_are_bounded() {
         let client = OssClient::new(loopback_config()).expect("client");
         for index in 0..=ORPHAN_AUDIT_CAPACITY {
-            drop(MultipartAuditGuard::new(
-                &client,
-                "object",
-                &format!("upload-{index}"),
-            ));
+            drop(MultipartAuditGuard::new(&client, "object", &format!("upload-{index}")));
         }
-        assert_eq!(
-            client.multipart_orphan_audits().len(),
-            ORPHAN_AUDIT_CAPACITY
-        );
+        assert_eq!(client.multipart_orphan_audits().len(), ORPHAN_AUDIT_CAPACITY);
         assert_eq!(client.orphan_audit_overflow_count(), 1);
     }
 
@@ -805,10 +729,7 @@ mod tests {
         assert_eq!(cloned.config().bucket, "bucket");
         let debug = format!("{client:?}");
         assert!(debug.contains("<redacted>"));
-        assert!(
-            !debug.contains("super-secret-value"),
-            "secret 绝不能出现在 Debug 中"
-        );
+        assert!(!debug.contains("super-secret-value"), "secret 绝不能出现在 Debug 中");
         assert_eq!(client.retry_config(), default_retry_config());
     }
 
@@ -822,9 +743,8 @@ mod tests {
             .build()
             .expect("config");
         let client = OssClient::new(config).expect("client");
-        let url = client
-            .presign_url("dir/object.txt", &PresignOptions::default())
-            .expect("presign");
+        let url =
+            client.presign_url("dir/object.txt", &PresignOptions::default()).expect("presign");
         assert!(url.starts_with("https://bucket.oss.example.com/dir/object.txt?"));
         assert!(url.contains("OSSAccessKeyId=id"));
     }

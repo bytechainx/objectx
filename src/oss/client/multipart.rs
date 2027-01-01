@@ -50,10 +50,7 @@ impl OssClient {
         let chunks = split_parts(&data, part_size);
 
         let initiate_deadline = remaining_deadline(started, total_deadline, "multipart initiate")?;
-        let upload_id = match self
-            .initiate_multipart_with_deadline(key, initiate_deadline)
-            .await
-        {
+        let upload_id = match self.initiate_multipart_with_deadline(key, initiate_deadline).await {
             Ok(id) => id,
             Err(error) => {
                 // initiate 失败时 upload_id 未知，仍登记 key 侧审计供人工排查
@@ -71,14 +68,7 @@ impl OssClient {
         };
         let mut audit_guard = MultipartAuditGuard::new(self, key, &upload_id);
         let completed = self
-            .upload_all_parts(
-                key,
-                &upload_id,
-                &chunks,
-                started,
-                total_deadline,
-                &mut audit_guard,
-            )
+            .upload_all_parts(key, &upload_id, &chunks, started, total_deadline, &mut audit_guard)
             .await?;
         self.finish_multipart(
             key,
@@ -173,9 +163,8 @@ impl OssClient {
                     .await);
             }
         };
-        if let Err(error) = self
-            .complete_multipart_with_deadline(key, upload_id, completed, remaining)
-            .await
+        if let Err(error) =
+            self.complete_multipart_with_deadline(key, upload_id, completed, remaining).await
         {
             return Err(self
                 .cleanup_multipart_failure(
@@ -206,9 +195,7 @@ impl OssClient {
             self.register_orphan_audit(key, upload_id, audit_guard);
             return mark_known_orphan_risk(&primary, upload_id);
         };
-        let abort = self
-            .abort_multipart_with_deadline(key, upload_id, remaining)
-            .await;
+        let abort = self.abort_multipart_with_deadline(key, upload_id, remaining).await;
         if abort.is_ok() {
             audit_guard.disarm();
             return primary;
@@ -228,10 +215,7 @@ impl OssClient {
         audit_guard.disarm();
         push_orphan_audit_inner(
             &self.inner,
-            MultipartOrphanAudit {
-                key: key.to_owned(),
-                upload_id: upload_id.to_owned(),
-            },
+            MultipartOrphanAudit { key: key.to_owned(), upload_id: upload_id.to_owned() },
         );
     }
 

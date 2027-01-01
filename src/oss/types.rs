@@ -97,13 +97,7 @@ impl ObjectMeta {
     /// 仅按大小构造元数据，其余字段为 `None`。
     #[must_use]
     pub fn with_size(size: u64) -> Self {
-        Self {
-            size,
-            etag: None,
-            version_id: None,
-            checksum: None,
-            content_type: None,
-        }
+        Self { size, etag: None, version_id: None, checksum: None, content_type: None }
     }
 }
 
@@ -163,10 +157,7 @@ impl DownloadOptions {
     /// 按 `Range` 构造下载选项。
     #[must_use]
     pub fn with_range(range: impl Into<String>) -> Self {
-        Self {
-            range: Some(range.into()),
-            ..Self::default()
-        }
+        Self { range: Some(range.into()), ..Self::default() }
     }
 }
 
@@ -219,12 +210,7 @@ pub struct OssHealth {
 
 impl OssHealth {
     pub(super) fn unreachable(latency_ms: u64, detail: impl Into<String>) -> Self {
-        Self {
-            ready: false,
-            bucket_accessible: false,
-            latency_ms,
-            detail: detail.into(),
-        }
+        Self { ready: false, bucket_accessible: false, latency_ms, detail: detail.into() }
     }
 }
 
@@ -283,10 +269,7 @@ mod tests {
     async fn byte_stream_from_bytes_yields_single_item() {
         use futures_util::StreamExt;
         let mut stream = byte_stream_from_bytes(Bytes::from_static(b"payload"));
-        assert_eq!(
-            stream.next().await.expect("item").expect("ok"),
-            Bytes::from_static(b"payload")
-        );
+        assert_eq!(stream.next().await.expect("item").expect("ok"), Bytes::from_static(b"payload"));
         assert!(stream.next().await.is_none());
     }
 }

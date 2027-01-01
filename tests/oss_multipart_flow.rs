@@ -63,11 +63,7 @@ fn register_loopback(name: &str) {
     let Ok(existing) = std::fs::read_to_string("/etc/hosts") else {
         return;
     };
-    if existing
-        .lines()
-        .flat_map(|line| line.split_whitespace())
-        .any(|token| token == name)
-    {
+    if existing.lines().flat_map(|line| line.split_whitespace()).any(|token| token == name) {
         return;
     }
     if let Ok(mut file) = std::fs::OpenOptions::new().append(true).open("/etc/hosts") {
@@ -152,10 +148,7 @@ fn serve_raw(responses: Vec<String>) -> (String, std::thread::JoinHandle<Vec<Str
 }
 
 fn ok_with(body: &str) -> String {
-    format!(
-        "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-        body.len()
-    )
+    format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len())
 }
 
 fn client_for(endpoint: &str) -> OssClient {
@@ -192,25 +185,10 @@ async fn happy_path_uploads_then_completes() {
 
     let lines = handle.join().expect("桩线程");
     assert_eq!(lines.len(), 3, "应恰好 3 次请求，实为 {lines:?}");
-    assert!(
-        lines[0].starts_with("POST ") && lines[0].contains("uploads"),
-        "{}",
-        lines[0]
-    );
-    assert!(
-        lines[1].starts_with("PUT ") && lines[1].contains("partNumber=1"),
-        "{}",
-        lines[1]
-    );
-    assert!(
-        lines[2].starts_with("POST ") && lines[2].contains("uploadId=upl-1"),
-        "{}",
-        lines[2]
-    );
-    assert!(
-        client.multipart_orphan_audits().is_empty(),
-        "成功路径不得留下孤儿审计"
-    );
+    assert!(lines[0].starts_with("POST ") && lines[0].contains("uploads"), "{}", lines[0]);
+    assert!(lines[1].starts_with("PUT ") && lines[1].contains("partNumber=1"), "{}", lines[1]);
+    assert!(lines[2].starts_with("POST ") && lines[2].contains("uploadId=upl-1"), "{}", lines[2]);
+    assert!(client.multipart_orphan_audits().is_empty(), "成功路径不得留下孤儿审计");
 }
 
 #[tokio::test]
@@ -230,11 +208,7 @@ async fn part_failure_aborts_and_reports_without_orphan() {
         .expect_err("分片失败必须报错");
 
     let lines = handle.join().expect("桩线程");
-    assert_eq!(
-        lines.len(),
-        3,
-        "应恰好 3 次请求（含 abort），实为 {lines:?}"
-    );
+    assert_eq!(lines.len(), 3, "应恰好 3 次请求（含 abort），实为 {lines:?}");
     assert!(
         lines[2].starts_with("DELETE ") && lines[2].contains("uploadId=upl-1"),
         "第 3 次应为 abort：{}",
@@ -275,11 +249,7 @@ async fn part_failure_when_abort_also_fails_still_returns_original_error() {
     );
 
     let lines = handle.join().expect("桩线程");
-    assert_eq!(
-        lines.len(),
-        3,
-        "应恰好 3 次请求（initiate + upload_part + abort），实为 {lines:?}"
-    );
+    assert_eq!(lines.len(), 3, "应恰好 3 次请求（initiate + upload_part + abort），实为 {lines:?}");
     assert!(
         lines[2].starts_with("DELETE ") && lines[2].contains("uploadId=upl-1"),
         "第 3 次仍应为 abort 请求（即使返回 500）：{}",

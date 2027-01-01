@@ -46,12 +46,7 @@ impl RetryConfig {
     /// 固定间隔重试（无抖动）。
     #[must_use]
     pub const fn fixed(max_attempts: u32, delay_ms: u64) -> Self {
-        Self {
-            max_attempts,
-            base_delay_ms: delay_ms,
-            max_delay_ms: delay_ms,
-            jitter_ratio: 0.0,
-        }
+        Self { max_attempts, base_delay_ms: delay_ms, max_delay_ms: delay_ms, jitter_ratio: 0.0 }
     }
 
     /// 指数退避重试（含抖动）。
@@ -62,12 +57,7 @@ impl RetryConfig {
         max_delay_ms: u64,
         jitter_ratio: f64,
     ) -> Self {
-        Self {
-            max_attempts,
-            base_delay_ms,
-            max_delay_ms,
-            jitter_ratio,
-        }
+        Self { max_attempts, base_delay_ms, max_delay_ms, jitter_ratio }
     }
 
     /// 校验配置；越界返回 [`OssError::Config`]。
@@ -82,14 +72,10 @@ impl RetryConfig {
             )));
         }
         if self.max_delay_ms < self.base_delay_ms {
-            return Err(OssError::Config(
-                "oss retry max_delay_ms 不得小于 base_delay_ms".into(),
-            ));
+            return Err(OssError::Config("oss retry max_delay_ms 不得小于 base_delay_ms".into()));
         }
         if !(0.0..=1.0).contains(&self.jitter_ratio) {
-            return Err(OssError::Config(
-                "oss retry jitter_ratio 必须在 0.0..=1.0 范围内".into(),
-            ));
+            return Err(OssError::Config("oss retry jitter_ratio 必须在 0.0..=1.0 范围内".into()));
         }
         Ok(())
     }
@@ -101,10 +87,7 @@ impl RetryConfig {
             return Duration::ZERO;
         }
         let shift = retry_index.saturating_sub(1).min(32);
-        let base = self
-            .base_delay_ms
-            .saturating_mul(1u64 << shift)
-            .min(self.max_delay_ms);
+        let base = self.base_delay_ms.saturating_mul(1u64 << shift).min(self.max_delay_ms);
         if self.jitter_ratio <= 0.0 {
             return Duration::from_millis(base);
         }
@@ -131,12 +114,7 @@ impl Default for RetryConfig {
 /// 默认重试配置：3 次尝试、指数退避 100ms 起、±25% 抖动。
 #[must_use]
 pub fn default_retry_config() -> RetryConfig {
-    RetryConfig::exponential(
-        3,
-        DEFAULT_BASE_DELAY_MS,
-        DEFAULT_MAX_DELAY_MS,
-        DEFAULT_JITTER_RATIO,
-    )
+    RetryConfig::exponential(3, DEFAULT_BASE_DELAY_MS, DEFAULT_MAX_DELAY_MS, DEFAULT_JITTER_RATIO)
 }
 
 /// 判断 OSS 错误是否值得重试。
@@ -228,10 +206,9 @@ where
     }
     match tokio::time::timeout(deadline, with_retry_default(config, op, operation)).await {
         Ok(result) => result,
-        Err(_) => Err(OssError::Timeout(format!(
-            "oss {op} 超过总 deadline {}ms",
-            deadline.as_millis()
-        ))),
+        Err(_) => {
+            Err(OssError::Timeout(format!("oss {op} 超过总 deadline {}ms", deadline.as_millis())))
+        }
     }
 }
 
@@ -247,11 +224,9 @@ fn random_unit() -> f64 {
 
     let mut state = STATE.load(Ordering::Relaxed);
     if state == 0 {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(FALLBACK_SEED, |elapsed| {
-                u64::try_from(elapsed.as_nanos() & u128::from(u64::MAX)).unwrap_or(FALLBACK_SEED)
-            });
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(FALLBACK_SEED, |elapsed| {
+            u64::try_from(elapsed.as_nanos() & u128::from(u64::MAX)).unwrap_or(FALLBACK_SEED)
+        });
         state = nanos ^ COUNTER.fetch_add(GOLDEN_GAMMA, Ordering::Relaxed);
         if state == 0 {
             state = FALLBACK_SEED;
@@ -278,29 +253,19 @@ mod tests {
 
     #[test]
     fn retryability_matches_error_classification() {
-        assert!(is_oss_retryable(&OssError::Connection(
-            "oss GET network: reset".into()
-        )));
-        assert!(is_oss_retryable(&OssError::Connection(
-            "oss GET server status=503".into()
-        )));
+        assert!(is_oss_retryable(&OssError::Connection("oss GET network: reset".into())));
+        assert!(is_oss_retryable(&OssError::Connection("oss GET server status=503".into())));
         assert!(!is_oss_retryable(&OssError::Connection(
             "oss GET auth/forbidden status=403".into()
         )));
-        assert!(!is_oss_retryable(&OssError::Connection(
-            "HTTP unauthorized".into()
-        )));
-        assert!(!is_oss_retryable(&OssError::Connection(
-            "403 Forbidden".into()
-        )));
+        assert!(!is_oss_retryable(&OssError::Connection("HTTP unauthorized".into())));
+        assert!(!is_oss_retryable(&OssError::Connection("403 Forbidden".into())));
         assert!(!is_oss_retryable(&OssError::Config("bad key".into())));
         assert!(!is_oss_retryable(&OssError::Backend("not found".into())));
         assert!(!is_oss_retryable(&OssError::Serialization("xml".into())));
         assert!(!is_oss_retryable(&OssError::Timeout("slow".into())));
         assert!(!is_oss_retryable(&OssError::Unsupported("closed".into())));
-        assert!(!is_oss_retryable(&OssError::Io(std::io::Error::other(
-            "disk"
-        ))));
+        assert!(!is_oss_retryable(&OssError::Io(std::io::Error::other("disk"))));
     }
 
     #[test]
@@ -308,15 +273,9 @@ mod tests {
         assert!(RetryConfig::fixed(1, 0).validate().is_ok());
         assert!(RetryConfig::fixed(MAX_RETRY_ATTEMPTS, 0).validate().is_ok());
         assert!(RetryConfig::fixed(0, 0).validate().is_err());
-        assert!(RetryConfig::fixed(MAX_RETRY_ATTEMPTS + 1, 0)
-            .validate()
-            .is_err());
-        assert!(RetryConfig::exponential(3, 200, 100, 0.0)
-            .validate()
-            .is_err());
-        assert!(RetryConfig::exponential(3, 100, 200, 1.5)
-            .validate()
-            .is_err());
+        assert!(RetryConfig::fixed(MAX_RETRY_ATTEMPTS + 1, 0).validate().is_err());
+        assert!(RetryConfig::exponential(3, 200, 100, 0.0).validate().is_err());
+        assert!(RetryConfig::exponential(3, 100, 200, 1.5).validate().is_err());
         let _ = default_retry_config();
         assert_eq!(RetryConfig::default(), default_retry_config());
     }
@@ -393,11 +352,7 @@ mod tests {
         .await
         .expect_err("永久错误必须失败");
         assert!(matches!(error, OssError::Config(_)));
-        assert_eq!(
-            attempts.load(Ordering::SeqCst),
-            1,
-            "永久错误不得消耗重试预算"
-        );
+        assert_eq!(attempts.load(Ordering::SeqCst), 1, "永久错误不得消耗重试预算");
     }
 
     #[tokio::test]
@@ -405,11 +360,7 @@ mod tests {
         let attempts = AtomicU32::new(0);
         let error = with_retry_default(&RetryConfig::fixed(5, 0), "get", || {
             attempts.fetch_add(1, Ordering::SeqCst);
-            async {
-                Err::<(), _>(OssError::Connection(
-                    "oss GET auth/forbidden status=403".into(),
-                ))
-            }
+            async { Err::<(), _>(OssError::Connection("oss GET auth/forbidden status=403".into())) }
         })
         .await
         .expect_err("403 必须失败");
@@ -461,13 +412,12 @@ mod tests {
             .expect_err("零 deadline 必须被拒绝");
         assert!(matches!(error, OssError::Config(_)));
 
-        let error = with_retry_default(
-            &RetryConfig::fixed(MAX_RETRY_ATTEMPTS + 1, 0),
-            "op",
-            || async { Ok::<_, OssError>(()) },
-        )
-        .await
-        .expect_err("超界尝试次数必须 fail-closed");
+        let error =
+            with_retry_default(&RetryConfig::fixed(MAX_RETRY_ATTEMPTS + 1, 0), "op", || async {
+                Ok::<_, OssError>(())
+            })
+            .await
+            .expect_err("超界尝试次数必须 fail-closed");
         assert!(matches!(error, OssError::Config(_)));
     }
 

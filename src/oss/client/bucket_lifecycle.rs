@@ -37,9 +37,7 @@ impl LifecycleStatus {
         match text {
             "Enabled" => Ok(Self::Enabled),
             "Disabled" => Ok(Self::Disabled),
-            _ => Err(OssError::Serialization(format!(
-                "lifecycle Status 非法: {text}"
-            ))),
+            _ => Err(OssError::Serialization(format!("lifecycle Status 非法: {text}"))),
         }
     }
 }
@@ -89,10 +87,7 @@ fn validate_rule(rule: &LifecycleRule) -> OssResult<()> {
     }
     for (name, days) in [
         ("expiration_days", rule.expiration_days),
-        (
-            "abort_multipart_upload_days",
-            rule.abort_multipart_upload_days,
-        ),
+        ("abort_multipart_upload_days", rule.abort_multipart_upload_days),
     ] {
         if let Some(days) = days {
             if days == 0 {
@@ -274,18 +269,10 @@ impl OssClient {
         if status.is_success() {
             return Ok(());
         }
-        let body = read_limited_body(
-            response,
-            config.max_error_body_bytes,
-            "PUT lifecycle error body",
-        )
-        .await?;
-        Err(status_error(
-            "PUT lifecycle",
-            "/",
-            status,
-            &String::from_utf8_lossy(&body),
-        ))
+        let body =
+            read_limited_body(response, config.max_error_body_bytes, "PUT lifecycle error body")
+                .await?;
+        Err(status_error("PUT lifecycle", "/", status, &String::from_utf8_lossy(&body)))
     }
 
     /// 读取 bucket 生命周期规则。
@@ -411,18 +398,10 @@ impl OssClient {
         {
             return Ok(());
         }
-        let body = read_limited_body(
-            response,
-            config.max_error_body_bytes,
-            "DELETE lifecycle error body",
-        )
-        .await?;
-        Err(status_error(
-            "DELETE lifecycle",
-            "/",
-            status,
-            &String::from_utf8_lossy(&body),
-        ))
+        let body =
+            read_limited_body(response, config.max_error_body_bytes, "DELETE lifecycle error body")
+                .await?;
+        Err(status_error("DELETE lifecycle", "/", status, &String::from_utf8_lossy(&body)))
     }
 }
 

@@ -45,15 +45,10 @@ impl Inner {
             signed.push(("x-amz-security-token".to_owned(), token.clone()));
         }
 
-        let query: Vec<(&str, &str)> = spec
-            .query
-            .iter()
-            .map(|(name, value)| (name.as_str(), value.as_str()))
-            .collect();
-        let headers: Vec<(&str, &str)> = signed
-            .iter()
-            .map(|(name, value)| (name.as_str(), value.as_str()))
-            .collect();
+        let query: Vec<(&str, &str)> =
+            spec.query.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
+        let headers: Vec<(&str, &str)> =
+            signed.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
         let signature = sign::sign_request(&SignRequest {
             method: spec.method.as_str(),
             canonical_uri: &spec.canonical_uri,
@@ -104,10 +99,7 @@ impl Inner {
         body: Option<Bytes>,
     ) -> S3Result<reqwest::Response> {
         let _permit = self.acquire().await?;
-        self.build_request(spec, body)?
-            .send()
-            .await
-            .map_err(|error| map_transport_error(&error))
+        self.build_request(spec, body)?.send().await.map_err(|error| map_transport_error(&error))
     }
 
     /// 发送一次请求，并把非 2xx 状态映射为 [`S3Error`]。

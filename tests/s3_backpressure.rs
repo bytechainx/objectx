@@ -83,33 +83,19 @@ async fn download_stream_holds_permit_until_dropped() {
     let client = S3Client::new(config(&endpoint)).expect("客户端构造必须成功");
 
     // 1. 取得下载流：此时唯一的并发许可已被该流持有。
-    let (_meta, stream) = client
-        .get_object(&key(), &DownloadOptions::default())
-        .await
-        .expect("首次下载必须成功");
+    let (_meta, stream) =
+        client.get_object(&key(), &DownloadOptions::default()).await.expect("首次下载必须成功");
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 
     // 2. 额度被占，第二次请求必须在拿许可时超时——而不是照常发出。
-    let blocked = client
-        .get_object_bytes(&key())
-        .await
-        .expect_err("额度被占用时第二个请求必须失败");
-    assert!(
-        matches!(blocked, S3Error::Timeout(_)),
-        "应是等待并发额度超时，实际为 {blocked:?}"
-    );
-    assert_eq!(
-        hits.load(Ordering::SeqCst),
-        1,
-        "被背压挡住的请求不应到达服务端"
-    );
+    let blocked =
+        client.get_object_bytes(&key()).await.expect_err("额度被占用时第二个请求必须失败");
+    assert!(matches!(blocked, S3Error::Timeout(_)), "应是等待并发额度超时，实际为 {blocked:?}");
+    assert_eq!(hits.load(Ordering::SeqCst), 1, "被背压挡住的请求不应到达服务端");
 
     // 3. 丢弃下载流后额度归还，后续请求恢复正常。
     drop(stream);
-    let body = client
-        .get_object_bytes(&key())
-        .await
-        .expect("流被丢弃后额度应已归还");
+    let body = client.get_object_bytes(&key()).await.expect("流被丢弃后额度应已归还");
     assert_eq!(&body[..], b"payload-2");
     assert_eq!(hits.load(Ordering::SeqCst), 2);
     server.join().expect("桩服务线程不得 panic");
@@ -126,10 +112,8 @@ async fn download_stream_releases_permit_at_end_of_stream() {
     let (endpoint, hits, server) = serve_bodies(vec!["payload-1", "payload-2"]);
     let client = S3Client::new(config(&endpoint)).expect("客户端构造必须成功");
 
-    let (_meta, mut stream) = client
-        .get_object(&key(), &DownloadOptions::default())
-        .await
-        .expect("首次下载必须成功");
+    let (_meta, mut stream) =
+        client.get_object(&key(), &DownloadOptions::default()).await.expect("首次下载必须成功");
 
     let mut received = Vec::new();
     while let Some(chunk) = stream.next().await {
@@ -138,10 +122,7 @@ async fn download_stream_releases_permit_at_end_of_stream() {
     assert_eq!(received, b"payload-1");
 
     // 流对象仍然活着，但已读到 EOF，额度应已归还。
-    let body = client
-        .get_object_bytes(&key())
-        .await
-        .expect("读到流结束后额度应已归还");
+    let body = client.get_object_bytes(&key()).await.expect("读到流结束后额度应已归还");
     assert_eq!(&body[..], b"payload-2");
     assert_eq!(hits.load(Ordering::SeqCst), 2);
 

@@ -30,9 +30,7 @@ impl MinioClient {
     ///
     /// 配置非法时返回 [`S3Error::Config`](crate::s3::S3Error::Config)。
     pub fn new(config: MinioConfig) -> S3Result<Self> {
-        Ok(Self {
-            inner: S3Client::new(config.into_s3_config())?,
-        })
+        Ok(Self { inner: S3Client::new(config.into_s3_config())? })
     }
 
     /// 异步构造入口（不发起网络请求；连通性用 [`MinioClient::ping`] 显式确认）。
@@ -164,9 +162,7 @@ impl MinioClient {
         options: &UploadOptions,
         content_length: Option<u64>,
     ) -> S3Result<ObjectMeta> {
-        self.inner
-            .put_object_stream(key, stream, options, content_length)
-            .await
+        self.inner.put_object_stream(key, stream, options, content_length).await
     }
 
     /// 流式上传并返回响应版本 ID。语义同 [`S3Client::put_object_stream_versioned`]。
@@ -181,9 +177,7 @@ impl MinioClient {
         options: &UploadOptions,
         content_length: Option<u64>,
     ) -> S3Result<VersionedObjectMeta> {
-        self.inner
-            .put_object_stream_versioned(key, stream, options, content_length)
-            .await
+        self.inner.put_object_stream_versioned(key, stream, options, content_length).await
     }
 
     /// 下载对象。语义同 [`S3Client::get_object`]。
@@ -210,9 +204,7 @@ impl MinioClient {
         version_id: &str,
         options: &DownloadOptions,
     ) -> S3Result<(VersionedObjectMeta, ByteStream)> {
-        self.inner
-            .get_object_version(key, version_id, options)
-            .await
+        self.inner.get_object_version(key, version_id, options).await
     }
 
     /// 下载指定版本的全部字节与元数据。语义同 [`S3Client::get_object_version_bytes`]。
@@ -279,9 +271,7 @@ impl MinioClient {
         continuation_token: Option<&str>,
         max_keys: Option<usize>,
     ) -> S3Result<ListObjectsResult> {
-        self.inner
-            .list_objects_v2(prefix, continuation_token, max_keys)
-            .await
+        self.inner.list_objects_v2(prefix, continuation_token, max_keys).await
     }
 }
 

@@ -170,20 +170,11 @@ fn error_type_is_usable_as_std_error() {
 fn pure_helpers_are_reachable_from_the_crate_root() {
     let config = sample_config();
     let key = ObjectKey::new("dir/k.txt").expect("合法键");
-    assert_eq!(
-        config.object_url(&key),
-        "https://minio.example.com:9000/examplebucket/dir/k.txt"
-    );
-    assert_eq!(
-        config.bucket_url(),
-        "https://minio.example.com:9000/examplebucket"
-    );
+    assert_eq!(config.object_url(&key), "https://minio.example.com:9000/examplebucket/dir/k.txt");
+    assert_eq!(config.bucket_url(), "https://minio.example.com:9000/examplebucket");
     assert_eq!(canonical_uri_for_key(&key), "/dir/k.txt");
     assert_eq!(percent_encode("a b/c", false), "a%20b/c");
-    assert_eq!(
-        signing_key("secret", "20130524", "us-east-1", "s3").len(),
-        32
-    );
+    assert_eq!(signing_key("secret", "20130524", "us-east-1", "s3").len(), 32);
     assert_eq!(
         aws_endpoint_for_region("ap-southeast-2"),
         "https://s3.ap-southeast-2.amazonaws.com"

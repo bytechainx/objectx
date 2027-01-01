@@ -105,19 +105,10 @@ mod tests {
         assert_eq!(OssError::Config("x".into()).to_string(), "配置无效: x");
         assert_eq!(OssError::Connection("x".into()).to_string(), "连接失败: x");
         assert_eq!(OssError::Backend("x".into()).to_string(), "远端返回错误: x");
-        assert_eq!(
-            OssError::Serialization("x".into()).to_string(),
-            "序列化失败: x"
-        );
+        assert_eq!(OssError::Serialization("x".into()).to_string(), "序列化失败: x");
         assert_eq!(OssError::Timeout("x".into()).to_string(), "操作超时: x");
-        assert_eq!(
-            OssError::Unsupported("x".into()).to_string(),
-            "不支持的操作: x"
-        );
-        assert_eq!(
-            OssError::Io(std::io::Error::other("x")).to_string(),
-            "I/O 失败: x"
-        );
+        assert_eq!(OssError::Unsupported("x".into()).to_string(), "不支持的操作: x");
+        assert_eq!(OssError::Io(std::io::Error::other("x")).to_string(), "I/O 失败: x");
     }
 
     #[test]

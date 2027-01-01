@@ -1,8 +1,4 @@
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "协议夹具在断言失败时立即终止"
-)]
+#![allow(clippy::expect_used, clippy::panic, reason = "协议夹具在断言失败时立即终止")]
 //! S3/MinIO 客户端边界。两个 HTTP 端点共享内存夹具，用于验证调用方的恢复流程。
 
 use std::collections::BTreeMap;
@@ -80,12 +76,8 @@ fn serve(
                     Err(error) => panic!("接收协议请求失败：{error}"),
                 }
             };
-            connection
-                .set_read_timeout(Some(TIMEOUT))
-                .expect("设置读取限时");
-            connection
-                .set_write_timeout(Some(TIMEOUT))
-                .expect("设置写入限时");
+            connection.set_read_timeout(Some(TIMEOUT)).expect("设置读取限时");
+            connection.set_write_timeout(Some(TIMEOUT)).expect("设置写入限时");
             let mut stream = BufReader::new(connection);
             let request = Request::read(&mut stream);
             handle(index, request, &mut stream);
@@ -107,22 +99,13 @@ fn serve(
 
 fn reply(stream: &mut BufReader<TcpStream>, status: &str, headers: &str, body: &[u8]) {
     let socket = stream.get_mut();
-    write!(
-        socket,
-        "HTTP/1.1 {status}\r\nConnection: close\r\n{headers}\r\n"
-    )
-    .expect("写入响应头");
+    write!(socket, "HTTP/1.1 {status}\r\nConnection: close\r\n{headers}\r\n").expect("写入响应头");
     socket.write_all(body).expect("写入响应体");
 }
 
 fn error_reply(stream: &mut BufReader<TcpStream>, status: &str, code: &str) {
     let body = format!("<Error><Code>{code}</Code><Message>fixture</Message></Error>");
-    reply(
-        stream,
-        status,
-        &format!("Content-Length: {}\r\n", body.len()),
-        body.as_bytes(),
-    );
+    reply(stream, status, &format!("Content-Length: {}\r\n", body.len()), body.as_bytes());
 }
 
 #[tokio::test]
@@ -179,9 +162,7 @@ async fn concurrent_conditional_puts_expose_412_for_readback_reconciliation() {
                     assert_eq!(request.headers["x-amz-content-sha256"], sha);
                     assert_eq!(request.headers["x-amz-meta-sha256"], sha);
                     ready.send(()).expect("通知另一端条件写已到达");
-                    arrived
-                        .recv_timeout(TIMEOUT)
-                        .expect("两端必须同时收到条件写");
+                    arrived.recv_timeout(TIMEOUT).expect("两端必须同时收到条件写");
                     let mut object = committed.lock().expect("读取共享对象");
                     if object.is_some() {
                         error_reply(stream, "412 Precondition Failed", "PreconditionFailed");
@@ -235,14 +216,8 @@ async fn concurrent_conditional_puts_expose_412_for_readback_reconciliation() {
             "{error:?}"
         );
         assert!(!error.is_retryable());
-        let head = secondary
-            .head_object(&key)
-            .await
-            .expect("HEAD 获取已提交对象身份");
-        let stored = secondary
-            .get_object_bytes(&key)
-            .await
-            .expect("GET 读取已提交对象");
+        let head = secondary.head_object(&key).await.expect("HEAD 获取已提交对象身份");
+        let stored = secondary.get_object_bytes(&key).await.expect("GET 读取已提交对象");
         let stored_sha = sha256_hex(&stored);
         assert_eq!(head.etag, winner.etag);
         assert_eq!(head.etag.as_deref(), Some(ETAG));
@@ -271,9 +246,7 @@ async fn response_headers_retry_and_partial_read_requires_explicit_endpoint_swit
                 b"abcd",
             );
             // 收到客户端确认后再断开，保证确实消费过部分响应体。
-            wait_for_prefix
-                .recv_timeout(TIMEOUT)
-                .expect("客户端必须先读到前半段");
+            wait_for_prefix.recv_timeout(TIMEOUT).expect("客户端必须先读到前半段");
         }
     });
     let key = ObjectKey::new(KEY).expect("对象键");
@@ -284,23 +257,13 @@ async fn response_headers_retry_and_partial_read_requires_explicit_endpoint_swit
     assert_eq!(meta.size, 8);
     let mut assembled = Vec::new();
     while assembled.len() < 4 {
-        let chunk = body
-            .next()
-            .await
-            .expect("必须收到前半段")
-            .expect("断开前的数据块");
+        let chunk = body.next().await.expect("必须收到前半段").expect("断开前的数据块");
         assembled.extend_from_slice(&chunk);
     }
     assert_eq!(assembled, b"abcd");
     received_prefix.send(()).expect("通知主端点断开");
-    assert!(
-        matches!(body.next().await, Some(Err(_))),
-        "提前 EOF 必须作为流错误交给调用方"
-    );
-    assert!(
-        body.next().await.is_none(),
-        "中断的流不得自动重放或拼接数据"
-    );
+    assert!(matches!(body.next().await, Some(Err(_))), "提前 EOF 必须作为流错误交给调用方");
+    assert!(body.next().await.is_none(), "中断的流不得自动重放或拼接数据");
     primary_server.join().expect("核对主端点请求");
 
     let (secondary, secondary_server) = serve(1, |_, request, wire| {

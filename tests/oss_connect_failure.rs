@@ -31,10 +31,7 @@ fn unreachable_config() -> OssConfig {
 #[tokio::test]
 async fn ping_on_unreachable_endpoint_returns_error() {
     let client = OssClient::new(unreachable_config()).expect("client");
-    let error = client
-        .ping()
-        .await
-        .expect_err("不可达 endpoint 必须返回 Err");
+    let error = client.ping().await.expect_err("不可达 endpoint 必须返回 Err");
     assert!(
         matches!(error, OssError::Connection(_) | OssError::Timeout(_)),
         "期望连接/超时分类，实际 {error:?}"
@@ -53,10 +50,7 @@ async fn health_check_reports_not_ready_without_error() {
 #[tokio::test]
 async fn data_plane_operations_fail_on_unreachable_endpoint() {
     let client = OssClient::new(unreachable_config()).expect("client");
-    assert!(client
-        .put_object("key", Bytes::from_static(b"v"))
-        .await
-        .is_err());
+    assert!(client.put_object("key", Bytes::from_static(b"v")).await.is_err());
     assert!(client.get_object("key").await.is_err());
     assert!(client.head_object("key").await.is_err());
     assert!(client.list_objects("").await.is_err());
@@ -80,10 +74,7 @@ async fn pool_failure_paths_are_structured() {
     let health = pool.health_check().await.expect("探活结论应是结构化结果");
     assert!(!health.ready);
     assert_ne!(health.detail, "");
-    let timed = pool
-        .health(Duration::from_millis(200))
-        .await
-        .expect("结构化结果");
+    let timed = pool.health(Duration::from_millis(200)).await.expect("结构化结果");
     assert!(!timed.ready);
 
     assert!(pool.get_object("key").await.is_err());
@@ -99,10 +90,8 @@ async fn pool_failure_paths_are_structured() {
 #[tokio::test]
 async fn invalid_key_is_rejected_before_network() {
     let client = OssClient::new(unreachable_config()).expect("client");
-    let error = client
-        .put_object("../escape", Bytes::from_static(b"v"))
-        .await
-        .expect_err("非法 key");
+    let error =
+        client.put_object("../escape", Bytes::from_static(b"v")).await.expect_err("非法 key");
     assert!(matches!(error, OssError::Config(_)));
     assert!(!error.is_retryable());
 }

@@ -22,8 +22,7 @@ impl OssClient {
     ///
     /// 当 key 非法、超时、网络错误、服务端拒绝或响应 XML 缺少 `UploadId` 时返回 [`OssError`]。
     pub async fn initiate_multipart(&self, key: &str) -> OssResult<String> {
-        self.initiate_multipart_with_deadline(key, self.inner.config.operation_deadline)
-            .await
+        self.initiate_multipart_with_deadline(key, self.inner.config.operation_deadline).await
     }
 
     pub(super) async fn initiate_multipart_with_deadline(
@@ -134,10 +133,7 @@ impl OssClient {
             let key = key.clone();
             let upload_id = upload_id.clone();
             let data = data.clone();
-            async move {
-                this.upload_part_once(&key, &upload_id, part_number, data)
-                    .await
-            }
+            async move { this.upload_part_once(&key, &upload_id, part_number, data).await }
         })
         .await
     }
@@ -157,10 +153,7 @@ impl OssClient {
         let resource = canonicalized_resource_with_subresources(
             &config.bucket,
             &key,
-            &[
-                ("partNumber", Some(part_number_text.as_str())),
-                ("uploadId", Some(upload_id)),
-            ],
+            &[("partNumber", Some(part_number_text.as_str())), ("uploadId", Some(upload_id))],
         );
         let headers = signed_headers(
             &config.access_key_id,
@@ -189,18 +182,10 @@ impl OssClient {
 
         let status = response.status();
         if !status.is_success() {
-            let body = read_limited_body(
-                response,
-                self.inner.config.max_error_body_bytes,
-                "UploadPart",
-            )
-            .await?;
-            return Err(status_error(
-                "UploadPart",
-                &key,
-                status,
-                &String::from_utf8_lossy(&body),
-            ));
+            let body =
+                read_limited_body(response, self.inner.config.max_error_body_bytes, "UploadPart")
+                    .await?;
+            return Err(status_error("UploadPart", &key, status, &String::from_utf8_lossy(&body)));
         }
         let etag = response
             .headers()

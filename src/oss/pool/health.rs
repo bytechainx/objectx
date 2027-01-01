@@ -49,18 +49,10 @@ impl OssPool {
         if status.is_success() {
             return Ok(());
         }
-        let body = read_limited_body(
-            response,
-            self.inner.config.max_error_body_bytes,
-            "HEAD bucket",
-        )
-        .await?;
-        Err(status_error(
-            "HEAD bucket",
-            "/",
-            status,
-            &String::from_utf8_lossy(&body),
-        ))
+        let body =
+            read_limited_body(response, self.inner.config.max_error_body_bytes, "HEAD bucket")
+                .await?;
+        Err(status_error("HEAD bucket", "/", status, &String::from_utf8_lossy(&body)))
     }
 
     /// 健康检查（按 `operation_deadline` 限时）：返回结构化结果。

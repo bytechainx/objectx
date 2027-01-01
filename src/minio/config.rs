@@ -118,8 +118,6 @@ impl<'de> serde::Deserialize<'de> for MinioConfig {
     where
         D: serde::Deserializer<'de>,
     {
-        Ok(Self {
-            inner: <S3Config as serde::Deserialize>::deserialize(deserializer)?,
-        })
+        Ok(Self { inner: <S3Config as serde::Deserialize>::deserialize(deserializer)? })
     }
 }

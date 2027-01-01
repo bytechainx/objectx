@@ -168,9 +168,7 @@ fn apply_list_element(
             meta.etag = Some(value.trim_matches('"').to_owned());
         }
         ["ListBucketResult", "Contents", "LastModified"] => {
-            current
-                .get_or_insert_with(ObjectMeta::default)
-                .last_modified = Some(value.to_owned());
+            current.get_or_insert_with(ObjectMeta::default).last_modified = Some(value.to_owned());
         }
         _ => {}
     }
@@ -329,12 +327,7 @@ pub fn parse_error_code_message(xml: &str) -> Option<(String, String)> {
                 }
             }
             Ok(Event::End(_)) => {
-                match path
-                    .iter()
-                    .map(String::as_str)
-                    .collect::<Vec<_>>()
-                    .as_slice()
-                {
+                match path.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
                     ["Error", "Code"] if code.is_none() => {
                         code = Some(text.trim().to_owned());
                     }
@@ -430,23 +423,14 @@ mod tests {
     fn parses_list_objects_v2_with_encoded_keys() {
         let parsed = parse_list_objects_v2(LIST_XML).expect("固定 XML 必须解析成功");
         assert!(parsed.is_truncated);
-        assert_eq!(
-            parsed.next_continuation_token.as_deref(),
-            Some("1ueGcxLPRx1Tr%2F4a")
-        );
+        assert_eq!(parsed.next_continuation_token.as_deref(), Some("1ueGcxLPRx1Tr%2F4a"));
         assert_eq!(parsed.keys.len(), 2);
 
         let first = &parsed.keys[0];
         assert_eq!(first.key, "photos/2024 trip.jpg", "URL 编码键必须被解码");
         assert_eq!(first.size, 1024);
-        assert_eq!(
-            first.etag.as_deref(),
-            Some("d41d8cd98f00b204e9800998ecf8427e")
-        );
-        assert_eq!(
-            first.last_modified.as_deref(),
-            Some("2024-05-01T12:34:56.000Z")
-        );
+        assert_eq!(first.etag.as_deref(), Some("d41d8cd98f00b204e9800998ecf8427e"));
+        assert_eq!(first.last_modified.as_deref(), Some("2024-05-01T12:34:56.000Z"));
         assert!(first.content_type.is_none());
 
         assert_eq!(parsed.keys[1].key, "notes.txt");
@@ -502,20 +486,12 @@ mod tests {
 
     #[test]
     fn builds_delete_body_with_escaping() {
-        let keys = [
-            ObjectKey::new("a&b").expect("合法"),
-            ObjectKey::new("dir/<x>.txt").expect("合法"),
-        ];
+        let keys =
+            [ObjectKey::new("a&b").expect("合法"), ObjectKey::new("dir/<x>.txt").expect("合法")];
         let body = build_delete_objects_body(&keys);
         assert!(body.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
-        assert!(
-            body.contains("<Object><Key>a&amp;b</Key></Object>"),
-            "{body}"
-        );
-        assert!(
-            body.contains("<Object><Key>dir/&lt;x&gt;.txt</Key></Object>"),
-            "{body}"
-        );
+        assert!(body.contains("<Object><Key>a&amp;b</Key></Object>"), "{body}");
+        assert!(body.contains("<Object><Key>dir/&lt;x&gt;.txt</Key></Object>"), "{body}");
         assert!(body.ends_with("</Delete>"));
         assert!(build_delete_objects_body(&[]).contains("<Delete></Delete>"));
     }

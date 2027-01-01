@@ -90,9 +90,7 @@ mod oss {
     ];
 
     fn env_guard() -> MutexGuard<'static, ()> {
-        ENV_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn clear_env() {
@@ -140,11 +138,7 @@ mod oss {
         let Ok(existing) = std::fs::read_to_string("/etc/hosts") else {
             return;
         };
-        if existing
-            .lines()
-            .flat_map(|line| line.split_whitespace())
-            .any(|token| token == name)
-        {
+        if existing.lines().flat_map(|line| line.split_whitespace()).any(|token| token == name) {
             return;
         }
         if let Ok(mut file) = std::fs::OpenOptions::new().append(true).open("/etc/hosts") {
@@ -318,14 +312,8 @@ operation_deadline_ms = 4000
             .unwrap_err()
             .to_string()
             .contains("HTTPS"));
-        base_builder()
-            .endpoint("http://localhost:9000")
-            .build()
-            .expect("loopback http 允许");
-        base_builder()
-            .endpoint("http://127.0.0.1:9000")
-            .build()
-            .expect("loopback ip 允许");
+        base_builder().endpoint("http://localhost:9000").build().expect("loopback http 允许");
+        base_builder().endpoint("http://127.0.0.1:9000").build().expect("loopback ip 允许");
 
         // endpoint 不允许 userinfo / path / query。
         for endpoint in [
@@ -333,10 +321,7 @@ operation_deadline_ms = 4000
             "https://oss.example.com/path",
             "https://oss.example.com/?x=1",
         ] {
-            assert!(
-                base_builder().endpoint(endpoint).build().is_err(),
-                "{endpoint} 必须被拒绝"
-            );
+            assert!(base_builder().endpoint(endpoint).build().is_err(), "{endpoint} 必须被拒绝");
         }
 
         // 必填项非空。
@@ -344,10 +329,7 @@ operation_deadline_ms = 4000
         assert!(base_builder().access_key_secret(" ").build().is_err());
 
         // 超时/deadline 为正，且 deadline >= request_timeout。
-        assert!(base_builder()
-            .acquire_timeout(Duration::ZERO)
-            .build()
-            .is_err());
+        assert!(base_builder().acquire_timeout(Duration::ZERO).build().is_err());
         assert!(base_builder()
             .request_timeout(Duration::from_secs(10))
             .operation_deadline(Duration::from_secs(1))
@@ -355,22 +337,10 @@ operation_deadline_ms = 4000
             .is_err());
 
         // 硬上界：越界拒绝、恰好等于硬上界放行。
-        assert!(base_builder()
-            .max_in_flight(HARD_MAX_IN_FLIGHT + 1)
-            .build()
-            .is_err());
-        assert!(base_builder()
-            .max_object_bytes(HARD_MAX_OBJECT_BYTES + 1)
-            .build()
-            .is_err());
-        assert!(base_builder()
-            .max_buffer_bytes(HARD_MAX_BUFFER_BYTES + 1)
-            .build()
-            .is_err());
-        base_builder()
-            .max_in_flight(HARD_MAX_IN_FLIGHT)
-            .build()
-            .expect("恰好等于硬上界合法");
+        assert!(base_builder().max_in_flight(HARD_MAX_IN_FLIGHT + 1).build().is_err());
+        assert!(base_builder().max_object_bytes(HARD_MAX_OBJECT_BYTES + 1).build().is_err());
+        assert!(base_builder().max_buffer_bytes(HARD_MAX_BUFFER_BYTES + 1).build().is_err());
+        base_builder().max_in_flight(HARD_MAX_IN_FLIGHT).build().expect("恰好等于硬上界合法");
 
         // object 上限可大于 buffer 上限：对象总大小与单次内存缓冲相互独立，
         // 流式路径（put_stream/get_stream）承载 TB 级对象不依赖 buffer 上界。
@@ -383,22 +353,15 @@ operation_deadline_ms = 4000
         // validate() 与 build() 结论一致。
         let ok = base_builder().build().unwrap();
         ok.validate().expect("已构造的配置必须通过 validate");
-        OssConfig::default()
-            .validate()
-            .expect_err("默认配置缺必填项");
+        OssConfig::default().validate().expect_err("默认配置缺必填项");
     }
 
     /// `OssClient::new`：同步构造、不联网、非法配置 fail-fast。
     #[test]
     fn client_new_is_sync_and_fail_fast() {
         // 不可达端点也能同步构造（构造阶段不发网络请求）。
-        let client = OssClient::new(
-            base_builder()
-                .endpoint("http://localhost:1")
-                .build()
-                .unwrap(),
-        )
-        .expect("构造不联网，必须成功");
+        let client = OssClient::new(base_builder().endpoint("http://localhost:1").build().unwrap())
+            .expect("构造不联网，必须成功");
         assert_eq!(client.config().bucket, "demo-bucket");
         assert!(!client.is_closed());
 
@@ -426,10 +389,7 @@ operation_deadline_ms = 4000
         // 不可达端点。
         let unreachable = loopback_client("http://localhost:1");
         let error = unreachable.ping().await.expect_err("不可达必须失败");
-        assert!(
-            matches!(error, OssError::Connection(_) | OssError::Timeout(_)),
-            "{error:?}"
-        );
+        assert!(matches!(error, OssError::Connection(_) | OssError::Timeout(_)), "{error:?}");
 
         // 已关闭的客户端在本地即拒绝，且不可重试。
         let closed = loopback_client("http://localhost:1");
@@ -459,10 +419,8 @@ operation_deadline_ms = 4000
                 .unwrap(),
         )
         .unwrap();
-        let error = small
-            .put_object("k", Bytes::from_static(b"12345"))
-            .await
-            .expect_err("超限必须拒绝");
+        let error =
+            small.put_object("k", Bytes::from_static(b"12345")).await.expect_err("超限必须拒绝");
         assert!(matches!(error, OssError::Config(_)), "{error:?}");
         assert!(!error.is_retryable());
 
@@ -520,19 +478,13 @@ operation_deadline_ms = 4000
             1,
         );
         let client = loopback_client(&endpoint);
-        let options = UploadOptions {
-            forbid_overwrite: true,
-            ..UploadOptions::default()
-        };
+        let options = UploadOptions { forbid_overwrite: true, ..UploadOptions::default() };
         let output = client
             .put_object_with("dir/object.txt", Bytes::from_static(b"payload"), &options)
             .await
             .expect("200 必须视为上传成功");
         assert_eq!(output.etag.as_deref(), Some("abc123"));
-        assert_eq!(
-            output.version_id.as_deref(),
-            Some("CAEQNhiBgMDJgZCA0BYiIDc4MGZ")
-        );
+        assert_eq!(output.version_id.as_deref(), Some("CAEQNhiBgMDJgZCA0BYiIDc4MGZ"));
 
         let request = captured.lock().expect("捕获锁").join("\n").to_lowercase();
         assert!(
@@ -555,10 +507,7 @@ operation_deadline_ms = 4000
             1,
         );
         let client = loopback_client(&endpoint);
-        let options = UploadOptions {
-            forbid_overwrite: true,
-            ..UploadOptions::default()
-        };
+        let options = UploadOptions { forbid_overwrite: true, ..UploadOptions::default() };
         let error = client
             .put_object_with("k", Bytes::from_static(b"v"), &options)
             .await
@@ -576,10 +525,7 @@ operation_deadline_ms = 4000
     async fn get_object_reads_body_and_surfaces_404() {
         let endpoint = serve("HTTP/1.1 200 OK", "hello ossx", 4);
         let client = loopback_client(&endpoint);
-        let body = client
-            .get_object("dir/object.txt")
-            .await
-            .expect("200 必须成功");
+        let body = client.get_object("dir/object.txt").await.expect("200 必须成功");
         assert_eq!(&body[..], b"hello ossx");
 
         let missing = serve("HTTP/1.1 404 Not Found", "", 2);
@@ -594,17 +540,11 @@ operation_deadline_ms = 4000
     async fn delete_object_is_idempotent() {
         let endpoint = serve("HTTP/1.1 204 No Content", "", 4);
         let client = loopback_client(&endpoint);
-        client
-            .delete_object("dir/gone.txt")
-            .await
-            .expect("204 成功");
+        client.delete_object("dir/gone.txt").await.expect("204 成功");
 
         let missing = serve("HTTP/1.1 404 Not Found", "", 2);
         let client = loopback_client(&missing);
-        client
-            .delete_object("already-gone.txt")
-            .await
-            .expect("404 表示对象已不存在，删除幂等");
+        client.delete_object("already-gone.txt").await.expect("404 表示对象已不存在，删除幂等");
 
         // 5xx：可重试（默认重试配置最多 3 次尝试，服务端预留更多连接）。
         let flaky = serve("HTTP/1.1 500 Internal Server Error", "", 8);
@@ -660,11 +600,7 @@ operation_deadline_ms = 4000
             .expect_err("任一非法 key 必须整体拒绝");
         assert!(matches!(error, OssError::Config(_)), "{error:?}");
         assert_eq!(
-            client
-                .delete_objects(&[])
-                .await
-                .expect("空输入不发请求")
-                .deleted,
+            client.delete_objects(&[]).await.expect("空输入不发请求").deleted,
             Vec::<String>::new()
         );
     }
@@ -676,10 +612,7 @@ operation_deadline_ms = 4000
         let client = loopback_client(&endpoint);
         let puts = client
             .put_objects(
-                &[
-                    ("a.txt", Bytes::from_static(b"1")),
-                    ("b.txt", Bytes::from_static(b"2")),
-                ],
+                &[("a.txt", Bytes::from_static(b"1")), ("b.txt", Bytes::from_static(b"2"))],
                 &UploadOptions::default(),
             )
             .await;
@@ -700,10 +633,7 @@ operation_deadline_ms = 4000
         // 单项非法 key 与混合部分失败：合法项继续执行，非法项独立落 Config Err。
         let mixed = client
             .put_objects(
-                &[
-                    ("ok.txt", Bytes::from_static(b"1")),
-                    ("../bad.txt", Bytes::from_static(b"2")),
-                ],
+                &[("ok.txt", Bytes::from_static(b"1")), ("../bad.txt", Bytes::from_static(b"2"))],
                 &UploadOptions::default(),
             )
             .await;
@@ -778,10 +708,7 @@ operation_deadline_ms = 4000
         assert!(matches!(puts[3].result, Err(OssError::Config(_))));
         let stats = pool.stats();
         assert_eq!(stats.puts_ok, 2, "puts_ok 不得双计：{stats:?}");
-        assert_eq!(
-            stats.puts_err, 1,
-            "puts_err 只计网络阶段失败且不双计：{stats:?}"
-        );
+        assert_eq!(stats.puts_err, 1, "puts_err 只计网络阶段失败且不双计：{stats:?}");
 
         let gets = pool.get_objects(&["g1.txt", "g2.txt"]).await;
         assert_eq!(gets.len(), 2);
@@ -805,10 +732,8 @@ operation_deadline_ms = 4000
                 .expect("config"),
         )
         .expect("pool");
-        let empty = pool
-            .delete_objects(&["a.txt"])
-            .await
-            .expect("自闭合 <DeleteResult/> 必须解析成功");
+        let empty =
+            pool.delete_objects(&["a.txt"]).await.expect("自闭合 <DeleteResult/> 必须解析成功");
         assert!(empty.deleted.is_empty() && empty.errors.is_empty());
         assert_eq!(pool.stats().deletes_ok, 1);
 
@@ -824,10 +749,8 @@ operation_deadline_ms = 4000
         let client = loopback_client(&chunk_ep);
         let keys: Vec<String> = (0..=MAX_DELETE_OBJECTS).map(|i| format!("k{i}")).collect();
         let key_refs: Vec<&str> = keys.iter().map(String::as_str).collect();
-        let err = client
-            .delete_objects(&key_refs)
-            .await
-            .expect_err("第二 chunk 失败时整体必须返回 Err");
+        let err =
+            client.delete_objects(&key_refs).await.expect_err("第二 chunk 失败时整体必须返回 Err");
         assert!(err.is_retryable(), "{err:?}");
     }
 
@@ -871,11 +794,7 @@ operation_deadline_ms = 4000
         assert!(OssError::Connection("oss PUT server status=500".into()).is_retryable());
 
         // 鉴权/权限降级是第二道防线：即使被归入 Connection 也不得重试。
-        for message in [
-            "oss GET auth/forbidden status=403",
-            "HTTP unauthorized",
-            "403 Forbidden",
-        ] {
+        for message in ["oss GET auth/forbidden status=403", "HTTP unauthorized", "403 Forbidden"] {
             let error = OssError::Connection(message.into());
             assert!(!error.is_retryable(), "{message} 不得重试");
             assert!(!is_oss_retryable(&error));
@@ -926,9 +845,7 @@ mod s3 {
     ];
 
     fn env_guard() -> std::sync::MutexGuard<'static, ()> {
-        ENV_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn clear_env() {
@@ -1016,10 +933,7 @@ mod s3 {
         assert_eq!(config.region, "eu-west-1");
         assert!(config.force_path_style);
         assert_eq!(config.max_retries, 5);
-        assert_eq!(
-            config.effective_endpoint(),
-            "https://minio.example.com:9000"
-        );
+        assert_eq!(config.effective_endpoint(), "https://minio.example.com:9000");
 
         // 越界必须报错，而不是静默收敛。
         std::env::set_var(ENV_MAX_RETRIES, (HARD_MAX_RETRIES + 1).to_string());
@@ -1039,10 +953,7 @@ mod s3 {
         assert!(error.to_string().contains("TOML"), "{error}");
 
         let token_line = "bucket = \"examplebucket\"\nsession_token = \"t\"\n";
-        assert!(
-            S3Config::from_toml(token_line).is_err(),
-            "session_token 也必须拒绝"
-        );
+        assert!(S3Config::from_toml(token_line).is_err(), "session_token 也必须拒绝");
 
         // 合法 TOML：只含非凭据字段，解析后可直接用于构造 builder。
         let parsed = S3Config::from_toml(
@@ -1076,36 +987,19 @@ mod s3 {
 
         // 桶名长度闭区间 3..=63。
         builder().bucket("ab").build().expect_err("过短");
-        builder()
-            .bucket("a".repeat(MAX_BUCKET_NAME_LEN))
-            .build()
-            .expect("恰为 63 字节合法");
-        builder()
-            .bucket("a".repeat(MAX_BUCKET_NAME_LEN + 1))
-            .build()
-            .expect_err("过长");
+        builder().bucket("a".repeat(MAX_BUCKET_NAME_LEN)).build().expect("恰为 63 字节合法");
+        builder().bucket("a".repeat(MAX_BUCKET_NAME_LEN + 1)).build().expect_err("过长");
 
         // endpoint 只支持 http/https，且不得含路径前缀或查询串。
-        for endpoint in [
-            "ftp://example.com",
-            "https://example.com/prefix",
-            "https://example.com/?x=1",
-        ] {
-            assert!(
-                builder().endpoint(endpoint).build().is_err(),
-                "{endpoint} 必须拒绝"
-            );
+        for endpoint in
+            ["ftp://example.com", "https://example.com/prefix", "https://example.com/?x=1"]
+        {
+            assert!(builder().endpoint(endpoint).build().is_err(), "{endpoint} 必须拒绝");
         }
-        builder()
-            .endpoint("https://minio.example.com:9000")
-            .build()
-            .expect("合法 endpoint");
+        builder().endpoint("https://minio.example.com:9000").build().expect("合法 endpoint");
         // 未配置 endpoint 时推导 AWS 官方端点。
         let derived = builder().build().expect("合法配置");
-        assert_eq!(
-            derived.effective_endpoint(),
-            "https://s3.us-east-1.amazonaws.com"
-        );
+        assert_eq!(derived.effective_endpoint(), "https://s3.us-east-1.amazonaws.com");
 
         // 超时与限额的闭区间上界。
         assert!(builder()
@@ -1120,19 +1014,13 @@ mod s3 {
         assert!(builder().max_retries(0).build().is_err());
         assert!(builder().max_retries(HARD_MAX_RETRIES + 1).build().is_err());
         assert!(builder().max_in_flight(0).build().is_err());
-        assert!(builder()
-            .max_in_flight(HARD_MAX_IN_FLIGHT + 1)
-            .build()
-            .is_err());
+        assert!(builder().max_in_flight(HARD_MAX_IN_FLIGHT + 1).build().is_err());
 
         // 凭据非空；session_token 若配置则不得为空串。
         assert!(builder().access_key_id(" ").build().is_err());
         assert!(builder().access_key_secret("").build().is_err());
         assert!(builder().session_token("").build().is_err());
-        builder()
-            .session_token("t")
-            .build()
-            .expect("非空 token 合法");
+        builder().session_token("t").build().expect("非空 token 合法");
     }
 
     /// `S3Client::new`（同步）与 `S3Client::connect`（异步）：只做校验与构造，不发网络请求。
@@ -1142,9 +1030,8 @@ mod s3 {
         let client = S3Client::new(config("http://127.0.0.1:1")).expect("同步构造不联网");
         assert_eq!(client.config().bucket, "examplebucket");
 
-        let connected = S3Client::connect(config("http://127.0.0.1:1"))
-            .await
-            .expect("connect 也不发网络请求");
+        let connected =
+            S3Client::connect(config("http://127.0.0.1:1")).await.expect("connect 也不发网络请求");
         assert_eq!(connected.config().bucket, "examplebucket");
 
         // 非法配置：两者都必须 fail-fast。
@@ -1185,10 +1072,7 @@ mod s3 {
 
         let unreachable = S3Client::new(config("http://127.0.0.1:1")).expect("同步构造");
         let error = unreachable.ping().await.expect_err("不可达必须失败");
-        assert!(
-            matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)),
-            "{error:?}"
-        );
+        assert!(matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)), "{error:?}");
         assert!(error.is_retryable());
     }
 
@@ -1228,16 +1112,9 @@ mod s3 {
         2,
     );
         let client = S3Client::new(config(&missing)).expect("同步构造");
-        let error = client
-            .get_object_bytes(&key)
-            .await
-            .expect_err("404 必须失败");
+        let error = client.get_object_bytes(&key).await.expect_err("404 必须失败");
         match &error {
-            S3Error::Backend {
-                status,
-                code,
-                message,
-            } => {
+            S3Error::Backend { status, code, message } => {
                 assert_eq!(*status, 404);
                 assert_eq!(code.as_deref(), Some("NoSuchKey"));
                 assert!(message.contains("does not exist"), "{message}");
@@ -1252,10 +1129,8 @@ mod s3 {
     async fn list_objects_v2_parses_keys() {
         let endpoint = serve("HTTP/1.1 200 OK", LIST_BODY, 2);
         let client = S3Client::new(config(&endpoint)).expect("同步构造");
-        let result: ListObjectsResult = client
-            .list_objects_v2(None, None, Some(10))
-            .await
-            .expect("200 必须解析成功");
+        let result: ListObjectsResult =
+            client.list_objects_v2(None, None, Some(10)).await.expect("200 必须解析成功");
         assert_eq!(result.keys.len(), 2);
         assert_eq!(result.keys[0].key, "a.txt");
         assert_eq!(result.keys[0].size, 3);
@@ -1265,10 +1140,8 @@ mod s3 {
 
         // max_keys 为 0 属本地参数错误：不得发出请求（端点不可达也不会变成网络错误）。
         let offline = S3Client::new(config("http://127.0.0.1:1")).expect("同步构造");
-        let error = offline
-            .list_objects_v2(None, None, Some(0))
-            .await
-            .expect_err("max_keys=0 必须拒绝");
+        let error =
+            offline.list_objects_v2(None, None, Some(0)).await.expect_err("max_keys=0 必须拒绝");
         assert!(matches!(error, S3Error::Config(_)), "{error:?}");
     }
 
@@ -1284,14 +1157,9 @@ mod s3 {
         );
         let endpoint = serve("HTTP/1.1 200 OK", body, 1);
         let client = S3Client::new(config(&endpoint)).expect("同步构造");
-        let keys = [
-            ObjectKey::new("a.txt").expect("合法键"),
-            ObjectKey::new("b.txt").expect("合法键"),
-        ];
-        let result = client
-            .delete_objects(&keys)
-            .await
-            .expect("DeleteObjects 必须成功");
+        let keys =
+            [ObjectKey::new("a.txt").expect("合法键"), ObjectKey::new("b.txt").expect("合法键")];
+        let result = client.delete_objects(&keys).await.expect("DeleteObjects 必须成功");
         assert_eq!(result.deleted, vec!["a.txt"]);
         assert_eq!(result.errors.len(), 1);
         assert_eq!(result.errors[0].key, "b.txt");
@@ -1299,10 +1167,7 @@ mod s3 {
 
         // 空输入不发请求：端点不可达也必须成功。
         let offline = S3Client::new(config("http://127.0.0.1:1")).expect("同步构造");
-        let empty = offline
-            .delete_objects(&[])
-            .await
-            .expect("空批量删除不发请求");
+        let empty = offline.delete_objects(&[]).await.expect("空批量删除不发请求");
         assert!(empty.deleted.is_empty() && empty.errors.is_empty());
     }
 
@@ -1312,14 +1177,8 @@ mod s3 {
         let endpoint = serve("HTTP/1.1 200 OK", "payload", 8);
         let client = S3Client::new(config(&endpoint)).expect("同步构造");
         let items = [
-            (
-                ObjectKey::new("a.txt").expect("合法键"),
-                Bytes::from_static(b"1"),
-            ),
-            (
-                ObjectKey::new("b.txt").expect("合法键"),
-                Bytes::from_static(b"2"),
-            ),
+            (ObjectKey::new("a.txt").expect("合法键"), Bytes::from_static(b"1")),
+            (ObjectKey::new("b.txt").expect("合法键"), Bytes::from_static(b"2")),
         ];
         let puts = client.put_objects(&items, &UploadOptions::default()).await;
         assert_eq!(puts.len(), 2);
@@ -1327,10 +1186,8 @@ mod s3 {
         assert_eq!(puts[1].key, "b.txt");
         assert!(puts.iter().all(|item| item.result.is_ok()));
 
-        let keys = [
-            ObjectKey::new("a.txt").expect("合法键"),
-            ObjectKey::new("b.txt").expect("合法键"),
-        ];
+        let keys =
+            [ObjectKey::new("a.txt").expect("合法键"), ObjectKey::new("b.txt").expect("合法键")];
         let gets = client.get_objects(&keys, &DownloadOptions::default()).await;
         assert_eq!(gets.len(), 2);
         assert_eq!(gets[0].key, "a.txt");
@@ -1379,10 +1236,7 @@ mod s3 {
                         )
                     }
                 } else if idx == 2 || idx == 4 {
-                    (
-                        "HTTP/1.1 404 Not Found",
-                        "<Error><Code>NoSuchKey</Code></Error>",
-                    )
+                    ("HTTP/1.1 404 Not Found", "<Error><Code>NoSuchKey</Code></Error>")
                 } else {
                     std::thread::sleep(Duration::from_millis(25));
                     ("HTTP/1.1 200 OK", "ok")
@@ -1406,33 +1260,19 @@ mod s3 {
 
         // 并发背压：4 个并发 put_objects 受 max_in_flight=2 限制。
         let items: Vec<(ObjectKey, Bytes)> = (0..4)
-            .map(|i| {
-                (
-                    ObjectKey::new(format!("b/{i}.txt")).unwrap(),
-                    Bytes::from_static(b"x"),
-                )
-            })
+            .map(|i| (ObjectKey::new(format!("b/{i}.txt")).unwrap(), Bytes::from_static(b"x")))
             .collect();
         let puts = client.put_objects(&items, &UploadOptions::default()).await;
         assert_eq!(puts.len(), 4);
         assert!(puts[0].result.is_ok());
-        assert!(matches!(
-            puts[1].result,
-            Err(S3Error::Backend { status: 404, .. })
-        ));
-        assert!(
-            max_seen.load(Ordering::SeqCst) <= 2,
-            "并发不得突破 max_in_flight=2"
-        );
+        assert!(matches!(puts[1].result, Err(S3Error::Backend { status: 404, .. })));
+        assert!(max_seen.load(Ordering::SeqCst) <= 2, "并发不得突破 max_in_flight=2");
 
         // 1001 键跨 chunk 合并 + 校验 POST ?delete 与 Content-MD5。
         let del_keys: Vec<ObjectKey> = (0..=objectx::s3::MAX_DELETE_OBJECTS)
             .map(|i| ObjectKey::new(format!("d/{i}")).unwrap())
             .collect();
-        let merged = client
-            .delete_objects(&del_keys)
-            .await
-            .expect("分块删除成功");
+        let merged = client.delete_objects(&del_keys).await.expect("分块删除成功");
         assert_eq!(merged.deleted, vec!["k0"]);
 
         let reqs = captured.lock().expect("lock");
@@ -1450,14 +1290,10 @@ mod s3 {
     async fn get_objects_surfaces_per_item_errors() {
         let endpoint = serve("HTTP/1.1 200 OK", "payload", 4);
         let client = S3Client::new(config(&endpoint)).expect("同步构造");
-        let keys = [
-            ObjectKey::new("a.txt").expect("合法键"),
-            ObjectKey::new("b.txt").expect("合法键"),
-        ];
+        let keys =
+            [ObjectKey::new("a.txt").expect("合法键"), ObjectKey::new("b.txt").expect("合法键")];
         // 起点大于终点：本地参数错误，每项独立为 Err，不发请求。
-        let results = client
-            .get_objects(&keys, &DownloadOptions::with_range(9, 0))
-            .await;
+        let results = client.get_objects(&keys, &DownloadOptions::with_range(9, 0)).await;
         assert_eq!(results.len(), 2);
         for item in &results {
             let error = item.result.as_ref().expect_err("非法 range 必须逐项落 Err");
@@ -1469,15 +1305,9 @@ mod s3 {
     #[test]
     fn object_key_rejects_traversal() {
         let too_long = "k".repeat(objectx::s3::MAX_OBJECT_KEY_BYTES + 1);
-        for bad in [
-            "",
-            "/leading",
-            "..",
-            "a/../b",
-            "line\nbreak",
-            "ansi\u{1b}[31m",
-            too_long.as_str(),
-        ] {
+        for bad in
+            ["", "/leading", "..", "a/../b", "line\nbreak", "ansi\u{1b}[31m", too_long.as_str()]
+        {
             assert!(ObjectKey::new(bad).is_err(), "非法键 {bad:?} 必须拒绝");
         }
         let ok = ObjectKey::new("dir/子目录/object v1.txt").expect("合法键");
@@ -1508,13 +1338,8 @@ mod s3 {
             .map(|(name, value)| (name.into_owned(), value.into_owned()))
             .collect();
         assert_eq!(params.get("X-Amz-Expires").map(String::as_str), Some("900"));
-        assert_eq!(
-            params.get("X-Amz-Algorithm").map(String::as_str),
-            Some("AWS4-HMAC-SHA256")
-        );
-        assert!(params
-            .get("X-Amz-Signature")
-            .is_some_and(|signature| signature.len() == 64));
+        assert_eq!(params.get("X-Amz-Algorithm").map(String::as_str), Some("AWS4-HMAC-SHA256"));
+        assert!(params.get("X-Amz-Signature").is_some_and(|signature| signature.len() == 64));
         assert!(!url.contains(AK_SECRET), "URL 不得携带 secret");
 
         // 有效期收敛：0 -> 1，极大 -> 7 天。
@@ -1553,11 +1378,7 @@ mod s3 {
     #[test]
     fn error_is_retryable_matrix() {
         fn backend(status: u16, code: Option<&str>) -> S3Error {
-            S3Error::Backend {
-                status,
-                code: code.map(str::to_owned),
-                message: "m".to_owned(),
-            }
+            S3Error::Backend { status, code: code.map(str::to_owned), message: "m".to_owned() }
         }
 
         for retryable in [
@@ -1631,9 +1452,7 @@ mod minio {
     ];
 
     fn env_guard() -> std::sync::MutexGuard<'static, ()> {
-        let guard = ENV_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let guard = ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for key in ALL_ENV {
             std::env::remove_var(key);
         }
@@ -1652,10 +1471,7 @@ mod minio {
     #[test]
     fn minio_from_env_requires_credentials() {
         let _guard = env_guard();
-        assert!(
-            MinioConfig::from_env().is_err(),
-            "缺失必填凭据必须 fail-closed"
-        );
+        assert!(MinioConfig::from_env().is_err(), "缺失必填凭据必须 fail-closed");
         std::env::set_var(ENV_BUCKET, "env-bucket");
         std::env::set_var(ENV_ACCESS_KEY_ID, "env-key");
         std::env::set_var(ENV_ACCESS_KEY_SECRET, "env-secret");
@@ -1683,9 +1499,7 @@ mod minio {
     #[tokio::test]
     async fn minio_client_new_and_connect_do_not_network() {
         let client = MinioClient::new(valid_config()).expect("合法配置应构造成功");
-        let client2 = MinioClient::connect(valid_config())
-            .await
-            .expect("connect 不联网应成功");
+        let client2 = MinioClient::connect(valid_config()).await.expect("connect 不联网应成功");
         assert_eq!(client.config().bucket, client2.config().bucket);
         // Deserialize 不经过 validate：非法配置必须在 new/connect 被拒（fail-closed）。
         let bad: MinioConfig =
@@ -1711,10 +1525,7 @@ mod minio {
             .expect("合法配置应构建成功");
         let client = MinioClient::new(config).expect("构造成功");
         let err = client.ping().await.expect_err("挂起端点必须被判为不可达");
-        assert!(
-            !matches!(err, S3Error::Config(_)),
-            "不应被本地 Config 拦截：{err:?}"
-        );
+        assert!(!matches!(err, S3Error::Config(_)), "不应被本地 Config 拦截：{err:?}");
         drop(listener);
 
         // 200 / 403 可达验证。
@@ -1738,11 +1549,7 @@ mod minio {
                 .max_retries(1)
                 .build()
                 .expect("config");
-            MinioClient::new(cfg)
-                .expect("client")
-                .ping()
-                .await
-                .expect("200/403 均应判为可达");
+            MinioClient::new(cfg).expect("client").ping().await.expect("200/403 均应判为可达");
         }
     }
 
@@ -1770,10 +1577,7 @@ mod minio {
             .enable_all()
             .build()
             .expect("tokio runtime");
-        assert!(matches!(
-            rt.block_on(MinioClient::connect_from_env()),
-            Err(S3Error::Config(_))
-        ));
+        assert!(matches!(rt.block_on(MinioClient::connect_from_env()), Err(S3Error::Config(_))));
 
         std::env::set_var(ENV_BUCKET, "env-bucket");
         std::env::set_var(ENV_ACCESS_KEY_ID, "env-key");
@@ -1792,9 +1596,7 @@ mod minio {
         assert!(matches!(bool_err, S3Error::Config(_)), "{bool_err:?}");
 
         std::env::set_var(ENV_ALLOW_UNSIGNED_PAYLOAD_OVER_HTTP, "true");
-        let client = rt
-            .block_on(MinioClient::connect_from_env())
-            .expect("合法环境变量应构造成功");
+        let client = rt.block_on(MinioClient::connect_from_env()).expect("合法环境变量应构造成功");
         assert!(client.config().allow_unsigned_payload_over_http);
     }
 
@@ -1843,10 +1645,7 @@ mod minio {
         let k2 = ObjectKey::new("b.txt").unwrap();
         let puts = client
             .put_objects(
-                &[
-                    (k1.clone(), Bytes::from_static(b"1")),
-                    (k2.clone(), Bytes::from_static(b"2")),
-                ],
+                &[(k1.clone(), Bytes::from_static(b"1")), (k2.clone(), Bytes::from_static(b"2"))],
                 &UploadOptions::default(),
             )
             .await;
@@ -1855,22 +1654,14 @@ mod minio {
         assert_eq!(puts[1].key, "b.txt");
         assert!(puts.iter().all(|item| item.result.is_ok()));
 
-        let gets = client
-            .get_objects(&[k1.clone(), k2.clone()], &DownloadOptions::default())
-            .await;
+        let gets = client.get_objects(&[k1.clone(), k2.clone()], &DownloadOptions::default()).await;
         assert_eq!(gets.len(), 2);
         assert_eq!(gets[0].key, "a.txt");
         assert_eq!(gets[1].key, "b.txt");
         assert_eq!(&gets[0].result.as_ref().expect("200").1[..], b"m1");
-        assert!(matches!(
-            gets[1].result,
-            Err(S3Error::Backend { status: 404, .. })
-        ));
+        assert!(matches!(gets[1].result, Err(S3Error::Backend { status: 404, .. })));
 
-        let del = client
-            .delete_objects(&[k1, k2])
-            .await
-            .expect("delete_objects");
+        let del = client.delete_objects(&[k1, k2]).await.expect("delete_objects");
         assert_eq!(del.deleted, vec!["a.txt"]);
         assert_eq!(del.errors.len(), 1);
         assert_eq!(del.errors[0].key, "b.txt");

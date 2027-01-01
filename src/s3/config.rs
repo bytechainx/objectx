@@ -173,10 +173,7 @@ impl fmt::Debug for S3Config {
             .field("access_key_secret", &"***")
             .field("session_token", &self.session_token.as_ref().map(|_| "***"))
             .field("force_path_style", &self.force_path_style)
-            .field(
-                "allow_unsigned_payload_over_http",
-                &self.allow_unsigned_payload_over_http,
-            )
+            .field("allow_unsigned_payload_over_http", &self.allow_unsigned_payload_over_http)
             .field("request_timeout_ms", &self.request_timeout_ms)
             .field("connect_timeout_ms", &self.connect_timeout_ms)
             .field("max_retries", &self.max_retries)
@@ -248,9 +245,7 @@ impl S3Config {
             return Err(S3Error::Config("access_key_secret 不能为空".to_owned()));
         }
         if self.session_token.as_deref().is_some_and(str::is_empty) {
-            return Err(S3Error::Config(
-                "session_token 若配置则不能为空字符串".to_owned(),
-            ));
+            return Err(S3Error::Config("session_token 若配置则不能为空字符串".to_owned()));
         }
         Ok(())
     }
@@ -264,9 +259,7 @@ impl S3Config {
             return Err(S3Error::Config("access_key_id 不能为空".to_owned()));
         }
         if self.session_token.as_deref().is_some_and(str::is_empty) {
-            return Err(S3Error::Config(
-                "session_token 若配置则不能为空字符串".to_owned(),
-            ));
+            return Err(S3Error::Config("session_token 若配置则不能为空字符串".to_owned()));
         }
         if self.request_timeout_ms == 0 || self.request_timeout_ms > HARD_MAX_REQUEST_TIMEOUT_MS {
             return Err(S3Error::Config(format!(
@@ -291,11 +284,7 @@ impl S3Config {
         if self.user_agent.trim().is_empty() {
             return Err(S3Error::Config("user_agent 不能为空".to_owned()));
         }
-        if self
-            .tls_ca_file
-            .as_deref()
-            .is_some_and(|path| path.trim().is_empty())
-        {
+        if self.tls_ca_file.as_deref().is_some_and(|path| path.trim().is_empty()) {
             return Err(S3Error::Config("tls_ca_file 不能为空".to_owned()));
         }
         Ok(())
@@ -307,20 +296,15 @@ impl S3Config {
     /// 未配置或仅含空白时视为使用 AWS 官方端点，与 [`S3Config::effective_endpoint`]
     /// 的判定保持一致。
     fn validate_endpoint(&self) -> S3Result<()> {
-        let Some(endpoint) = self
-            .endpoint
-            .as_deref()
-            .map(str::trim)
-            .filter(|endpoint| !endpoint.is_empty())
+        let Some(endpoint) =
+            self.endpoint.as_deref().map(str::trim).filter(|endpoint| !endpoint.is_empty())
         else {
             return Ok(());
         };
         let parsed = url::Url::parse(endpoint)
             .map_err(|_| S3Error::Config("endpoint 不是合法 URL".to_owned()))?;
         if !matches!(parsed.scheme(), "http" | "https") {
-            return Err(S3Error::Config(
-                "endpoint 只支持 http/https 协议".to_owned(),
-            ));
+            return Err(S3Error::Config("endpoint 只支持 http/https 协议".to_owned()));
         }
         if parsed.host_str().unwrap_or_default().is_empty() {
             return Err(S3Error::Config("endpoint 缺少主机名".to_owned()));
@@ -406,9 +390,7 @@ mod tests {
 
     /// 获取环境变量用例的串行令牌（锁中毒时继续，测试仍可复现）。
     fn env_guard() -> std::sync::MutexGuard<'static, ()> {
-        ENV_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn valid_config() -> S3Config {
@@ -425,10 +407,7 @@ mod tests {
         let config = S3Config::default();
         assert!(config.endpoint.is_none());
         assert_eq!(config.region, DEFAULT_REGION);
-        assert_eq!(
-            config.effective_endpoint(),
-            "https://s3.us-east-1.amazonaws.com"
-        );
+        assert_eq!(config.effective_endpoint(), "https://s3.us-east-1.amazonaws.com");
         assert_eq!(config.service(), S3_SERVICE);
         assert!(!config.force_path_style);
         // 默认配置缺少凭据与桶名，必须 fail-closed。
@@ -441,22 +420,10 @@ mod tests {
             endpoint: Some("https://minio.example.com:9000///".to_owned()),
             ..Default::default()
         };
-        assert_eq!(
-            config.effective_endpoint(),
-            "https://minio.example.com:9000"
-        );
-        let blank = S3Config {
-            endpoint: Some("   ".to_owned()),
-            ..Default::default()
-        };
-        assert_eq!(
-            blank.effective_endpoint(),
-            "https://s3.us-east-1.amazonaws.com"
-        );
-        assert_eq!(
-            aws_endpoint_for_region("eu-west-1"),
-            "https://s3.eu-west-1.amazonaws.com"
-        );
+        assert_eq!(config.effective_endpoint(), "https://minio.example.com:9000");
+        let blank = S3Config { endpoint: Some("   ".to_owned()), ..Default::default() };
+        assert_eq!(blank.effective_endpoint(), "https://s3.us-east-1.amazonaws.com");
+        assert_eq!(aws_endpoint_for_region("eu-west-1"), "https://s3.eu-west-1.amazonaws.com");
     }
 
     #[test]
@@ -476,15 +443,9 @@ mod tests {
         assert_eq!(virtual_hosted.host, "examplebucket.minio.example.com:9000");
         assert_eq!(virtual_hosted.canonical_uri, "/dir/sub%20file.txt");
 
-        let path_style = S3Config {
-            force_path_style: true,
-            ..config.clone()
-        };
+        let path_style = S3Config { force_path_style: true, ..config.clone() };
         let parts = path_style.endpoint_parts(Some(key.as_str()));
-        assert_eq!(
-            parts.url,
-            "https://minio.example.com:9000/examplebucket/dir/sub%20file.txt"
-        );
+        assert_eq!(parts.url, "https://minio.example.com:9000/examplebucket/dir/sub%20file.txt");
         assert_eq!(parts.host, "minio.example.com:9000");
         assert_eq!(parts.canonical_uri, "/examplebucket/dir/sub%20file.txt");
 
@@ -494,10 +455,7 @@ mod tests {
             config.endpoint_parts(None).url,
             "https://examplebucket.minio.example.com:9000/"
         );
-        assert_eq!(
-            path_style.endpoint_parts(None).canonical_uri,
-            "/examplebucket"
-        );
+        assert_eq!(path_style.endpoint_parts(None).canonical_uri, "/examplebucket");
     }
 
     #[test]
@@ -508,14 +466,8 @@ mod tests {
             ..Default::default()
         };
         // 与 reqwest 实际发送的 Host 头保持一致（URL 解析器会小写主机名、省略默认端口）。
-        assert_eq!(
-            config.endpoint_parts(None).host,
-            "examplebucket.minio.example.com"
-        );
-        assert_eq!(
-            config.bucket_url(),
-            "https://examplebucket.minio.example.com/"
-        );
+        assert_eq!(config.endpoint_parts(None).host, "examplebucket.minio.example.com");
+        assert_eq!(config.bucket_url(), "https://examplebucket.minio.example.com/");
         assert_eq!(
             config.object_url(&ObjectKey::new("k").expect("合法键")),
             "https://examplebucket.minio.example.com/k"
@@ -526,11 +478,7 @@ mod tests {
     fn validate_rejects_bad_region_and_bucket() {
         let mut config = valid_config();
         config.region = "US-East-1".to_owned();
-        assert!(config
-            .validate()
-            .unwrap_err()
-            .to_string()
-            .contains("region"));
+        assert!(config.validate().unwrap_err().to_string().contains("region"));
 
         config = valid_config();
         config.region = String::new();
@@ -540,11 +488,7 @@ mod tests {
 
         config = valid_config();
         config.bucket = "ab".to_owned();
-        assert!(config
-            .validate()
-            .unwrap_err()
-            .to_string()
-            .contains("bucket"));
+        assert!(config.validate().unwrap_err().to_string().contains("bucket"));
         config.bucket = "Example-Bucket".to_owned();
         assert!(config.validate().is_err());
         config.bucket = "-bucket".to_owned();
@@ -571,10 +515,7 @@ mod tests {
     #[test]
     fn validate_rejects_bad_endpoint() {
         // 全空白 endpoint 视为未配置（与 AWS 官方端点兜底一致）。
-        let blank = S3Config {
-            endpoint: Some("  ".to_owned()),
-            ..valid_config()
-        };
+        let blank = S3Config { endpoint: Some("  ".to_owned()), ..valid_config() };
         assert!(blank.validate().is_ok());
 
         let cases = [
@@ -586,24 +527,15 @@ mod tests {
             "https://example.com/#frag",
         ];
         for endpoint in cases {
-            let config = S3Config {
-                endpoint: Some(endpoint.to_owned()),
-                ..valid_config()
-            };
-            assert!(
-                config.validate().is_err(),
-                "endpoint `{endpoint}` 必须被拒绝"
-            );
+            let config = S3Config { endpoint: Some(endpoint.to_owned()), ..valid_config() };
+            assert!(config.validate().is_err(), "endpoint `{endpoint}` 必须被拒绝");
         }
         for endpoint in [
             "http://127.0.0.1:9000",
             "https://minio.example.com",
             "https://minio.example.com:9000/",
         ] {
-            let config = S3Config {
-                endpoint: Some(endpoint.to_owned()),
-                ..valid_config()
-            };
+            let config = S3Config { endpoint: Some(endpoint.to_owned()), ..valid_config() };
             assert!(config.validate().is_ok(), "endpoint `{endpoint}` 必须通过");
         }
     }
@@ -714,15 +646,10 @@ endpoint = "https://minio.example.com:9000"
         let structural =
             S3Config::from_toml("bucket = \"examplebucket\"\naccess_key_id = \"id\"\n")
                 .expect("结构合法");
-        let error = structural
-            .validate()
-            .expect_err("缺少 access_key_secret 时完整校验必须失败");
+        let error = structural.validate().expect_err("缺少 access_key_secret 时完整校验必须失败");
         assert!(error.to_string().contains("access_key_secret"), "{error}");
         assert!(
-            S3ConfigBuilder::from_config(structural)
-                .access_key_secret("secret")
-                .build()
-                .is_ok(),
+            S3ConfigBuilder::from_config(structural).access_key_secret("secret").build().is_ok(),
             "注入密钥后应通过完整校验"
         );
     }
@@ -734,10 +661,7 @@ endpoint = "https://minio.example.com:9000"
         let config = S3Config::from_toml("bucket = \"from-toml-bucket\"\naccess_key_id = \"id\"\n")
             .expect("TOML 解析");
         std::env::remove_var(ENV_BUCKET);
-        assert_eq!(
-            config.bucket, "from-toml-bucket",
-            "from_toml 必须与环境变量隔离"
-        );
+        assert_eq!(config.bucket, "from-toml-bucket", "from_toml 必须与环境变量隔离");
     }
 
     #[test]
@@ -791,20 +715,14 @@ endpoint = "https://minio.example.com:9000"
         assert_eq!(config.max_retries, 5);
         assert_eq!(config.max_in_flight, 16);
         assert_eq!(config.user_agent, "custom-agent/1");
-        assert_eq!(
-            config.effective_endpoint(),
-            "https://minio.example.com:9000"
-        );
+        assert_eq!(config.effective_endpoint(), "https://minio.example.com:9000");
         assert!(!format!("{config:?}").contains("secret-from-env"));
 
         // 非法数值只报告变量名。
         std::env::set_var(ENV_REQUEST_TIMEOUT_MS, "not-a-number");
         let error = S3Config::from_env().expect_err("非法数值必须拒绝");
         std::env::remove_var(ENV_REQUEST_TIMEOUT_MS);
-        assert!(
-            error.to_string().contains(ENV_REQUEST_TIMEOUT_MS),
-            "{error}"
-        );
+        assert!(error.to_string().contains(ENV_REQUEST_TIMEOUT_MS), "{error}");
         assert!(!error.to_string().contains("not-a-number"), "{error}");
 
         std::env::set_var(ENV_FORCE_PATH_STYLE, "maybe");
@@ -834,10 +752,8 @@ endpoint = "https://minio.example.com:9000"
         assert_eq!(config.max_in_flight, 4);
         assert_eq!(config.user_agent, "agent/2");
 
-        let rebuilt = S3ConfigBuilder::from_config(config)
-            .connect_timeout(None)
-            .build()
-            .expect("重新构建");
+        let rebuilt =
+            S3ConfigBuilder::from_config(config).connect_timeout(None).build().expect("重新构建");
         assert_eq!(rebuilt.connect_timeout_ms, 0);
     }
 

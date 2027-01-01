@@ -1,7 +1,4 @@
-#![expect(
-    clippy::print_stdout,
-    reason = "示例程序需向标准输出打印三后端端点信息"
-)]
+#![expect(clippy::print_stdout, reason = "示例程序需向标准输出打印三后端端点信息")]
 //! 最小示例：构造三后端配置、客户端与预签名 URL（**不发起网络请求**，可直接运行）。
 //!
 //! ```bash
@@ -42,10 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .access_key_secret("your-secret")
         .build()?;
     let minio_client = MinioClient::new(minio_config)?;
-    println!(
-        "minio endpoint = {}",
-        minio_client.config().effective_endpoint()
-    );
+    println!("minio endpoint = {}", minio_client.config().effective_endpoint());
 
     Ok(())
 }

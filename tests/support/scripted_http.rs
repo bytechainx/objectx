@@ -21,10 +21,7 @@ pub(super) struct RecordedRequest {
 
 impl RecordedRequest {
     pub(super) fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
+        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
     }
 }
 
@@ -73,27 +70,14 @@ pub(super) fn read_http_request(stream: &mut TcpStream) -> Option<RecordedReques
     }
     body.truncate(content_length);
 
-    Some(RecordedRequest {
-        method,
-        target,
-        headers,
-        body,
-    })
+    Some(RecordedRequest { method, target, headers, body })
 }
 
-type ScriptedResponse = (
-    &'static str,
-    Vec<(&'static str, &'static str)>,
-    &'static str,
-);
+type ScriptedResponse = (&'static str, Vec<(&'static str, &'static str)>, &'static str);
 
 pub(super) fn spawn_scripted_server(
     responses: Vec<ScriptedResponse>,
-) -> (
-    String,
-    Arc<Mutex<Vec<RecordedRequest>>>,
-    std::thread::JoinHandle<()>,
-) {
+) -> (String, Arc<Mutex<Vec<RecordedRequest>>>, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("绑定本地端口必须成功");
     let addr = listener.local_addr().expect("读取地址");
     let recorded = Arc::new(Mutex::new(Vec::new()));

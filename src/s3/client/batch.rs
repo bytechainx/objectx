@@ -43,10 +43,7 @@ impl S3Client {
     ) -> Vec<BatchItem<ObjectMeta>> {
         join_all(items.iter().map(|(key, body)| async move {
             let result = self.put_object(key, body.clone(), options).await;
-            BatchItem {
-                key: key.as_str().to_owned(),
-                result,
-            }
+            BatchItem { key: key.as_str().to_owned(), result }
         }))
         .await
     }
@@ -63,10 +60,7 @@ impl S3Client {
     ) -> Vec<BatchItem<(ObjectMeta, Bytes)>> {
         join_all(keys.iter().map(|key| async move {
             let result = self.get_object_bytes_with_options(key, options).await;
-            BatchItem {
-                key: key.as_str().to_owned(),
-                result,
-            }
+            BatchItem { key: key.as_str().to_owned(), result }
         }))
         .await
     }
@@ -94,10 +88,7 @@ impl S3Client {
         })
         .await?;
         let meta = object_meta_from_headers(key, response.headers());
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|error| map_transport_error(&error))?;
+        let bytes = response.bytes().await.map_err(|error| map_transport_error(&error))?;
         Ok((meta, bytes))
     }
 
@@ -128,10 +119,7 @@ impl S3Client {
                 async move { self.inner.send_checked(spec, Some(body)).await }
             })
             .await?;
-            let text = response
-                .bytes()
-                .await
-                .map_err(|error| map_transport_error(&error))?;
+            let text = response.bytes().await.map_err(|error| map_transport_error(&error))?;
             let text = String::from_utf8_lossy(&text);
             let parsed = xml::parse_delete_objects(&text)
                 .map_err(|error| with_body_prefix(&error, &text))?;

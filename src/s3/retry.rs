@@ -84,9 +84,7 @@ impl RetryConfig {
             )));
         }
         if self.base_delay_ms > self.max_delay_ms {
-            return Err(S3Error::Config(
-                "重试 base_delay_ms 不得超过 max_delay_ms".to_owned(),
-            ));
+            return Err(S3Error::Config("重试 base_delay_ms 不得超过 max_delay_ms".to_owned()));
         }
         if self.max_delay_ms > HARD_MAX_DELAY_MS {
             return Err(S3Error::Config(format!(
@@ -143,10 +141,7 @@ fn jittered_delay(config: &RetryConfig, attempt: u32, rand_unit: f64) -> Duratio
 /// 由纳秒时间戳与参数派生的伪随机数（xorshift64*），避免引入 `rand` 依赖。
 fn random_unit(seed: u64) -> f64 {
     let nanos = u64::try_from(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()
             & u128::from(u64::MAX),
     )
     .unwrap_or(0);
@@ -225,10 +220,9 @@ where
     }
     match tokio::time::timeout(deadline, with_retry(config, op, f)).await {
         Ok(result) => result,
-        Err(_) => Err(S3Error::Timeout(format!(
-            "s3 {op} 超过总 deadline {}ms",
-            deadline.as_millis()
-        ))),
+        Err(_) => {
+            Err(S3Error::Timeout(format!("s3 {op} 超过总 deadline {}ms", deadline.as_millis())))
+        }
     }
 }
 
@@ -250,13 +244,8 @@ mod tests {
         assert!(config.validate().is_ok());
         assert!(RetryConfig::new(0, 0).validate().is_err());
         assert!(RetryConfig::new(MAX_RETRY_ATTEMPTS, 0).validate().is_ok());
-        assert!(RetryConfig::new(MAX_RETRY_ATTEMPTS + 1, 0)
-            .validate()
-            .is_err());
-        assert!(RetryConfig::new(3, 2_000)
-            .with_max_delay_ms(100)
-            .validate()
-            .is_err());
+        assert!(RetryConfig::new(MAX_RETRY_ATTEMPTS + 1, 0).validate().is_err());
+        assert!(RetryConfig::new(3, 2_000).with_max_delay_ms(100).validate().is_err());
         assert!(RetryConfig::new(3, 100)
             .with_max_delay_ms(HARD_MAX_DELAY_MS + 1)
             .validate()
@@ -290,9 +279,7 @@ mod tests {
 
     #[test]
     fn jitter_stays_within_configured_ratio() {
-        let config = RetryConfig::new(4, 100)
-            .with_max_delay_ms(10_000)
-            .with_jitter_ratio(0.2);
+        let config = RetryConfig::new(4, 100).with_max_delay_ms(10_000).with_jitter_ratio(0.2);
         let low = jittered_delay(&config, 1, 0.0);
         let high = jittered_delay(&config, 1, 1.0);
         let mid = jittered_delay(&config, 1, 0.5);
@@ -435,11 +422,10 @@ mod tests {
         assert!(matches!(error, S3Error::Timeout(_)));
         assert_eq!(attempts.load(Ordering::SeqCst), 1);
 
-        let zero = with_retry_deadline(&config, "op", Duration::ZERO, || async {
-            Ok::<_, S3Error>(())
-        })
-        .await
-        .expect_err("零 deadline 必须拒绝");
+        let zero =
+            with_retry_deadline(&config, "op", Duration::ZERO, || async { Ok::<_, S3Error>(()) })
+                .await
+                .expect_err("零 deadline 必须拒绝");
         assert!(matches!(zero, S3Error::Config(_)));
     }
 

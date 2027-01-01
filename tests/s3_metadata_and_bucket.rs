@@ -60,10 +60,7 @@ async fn ensure_bucket_idempotent_matrix() {
         assert_eq!(log[0].method, "PUT");
         assert_eq!(log[0].target, "/archive-bucket");
         assert!(log[0].body.is_empty(), "us-east-1 建桶请求体必须为空");
-        assert_eq!(
-            log[0].header("x-amz-content-sha256"),
-            Some(EMPTY_PAYLOAD_SHA256)
-        );
+        assert_eq!(log[0].header("x-amz-content-sha256"), Some(EMPTY_PAYLOAD_SHA256));
     }
 
     // 2. 409 BucketAlreadyOwnedByYou -> Ok(false)（不再追加 HEAD）
@@ -73,10 +70,7 @@ async fn ensure_bucket_idempotent_matrix() {
         let (ep, reqs, handle) =
             spawn_scripted_server(vec![("HTTP/1.1 409 Conflict", vec![], body)]);
         let client = S3Client::new(s3_config(&ep, "us-east-1")).expect("client");
-        assert!(!client
-            .ensure_bucket()
-            .await
-            .expect("BucketAlreadyOwnedByYou 应返回 Ok(false)"));
+        assert!(!client.ensure_bucket().await.expect("BucketAlreadyOwnedByYou 应返回 Ok(false)"));
         handle.join().expect("server");
         assert_eq!(reqs.lock().expect("log").len(), 1);
     }
@@ -113,10 +107,8 @@ async fn ensure_bucket_idempotent_matrix() {
             ),
         ]);
         let client = S3Client::new(s3_config(&ep, "us-east-1")).expect("client");
-        let err = client
-            .ensure_bucket()
-            .await
-            .expect_err("他人占用的桶必须 fail-closed 返回原始 409");
+        let err =
+            client.ensure_bucket().await.expect_err("他人占用的桶必须 fail-closed 返回原始 409");
         handle.join().expect("server");
         assert!(
             matches!(
@@ -161,10 +153,7 @@ async fn ensure_bucket_idempotent_matrix() {
         let (ep, reqs, handle) =
             spawn_scripted_server(vec![("HTTP/1.1 409 Conflict", vec![], body)]);
         let client = S3Client::new(s3_config(&ep, "ap-southeast-1")).expect("client");
-        let err = client
-            .create_bucket()
-            .await
-            .expect_err("create_bucket 遇到 409 不得吞错");
+        let err = client.create_bucket().await.expect_err("create_bucket 遇到 409 不得吞错");
         handle.join().expect("server");
         assert!(matches!(
             &err,
@@ -178,10 +167,7 @@ async fn ensure_bucket_idempotent_matrix() {
         assert_eq!(log.len(), 1);
         let req_body = std::str::from_utf8(&log[0].body).expect("XML");
         assert!(req_body.contains("<LocationConstraint>ap-southeast-1</LocationConstraint>"));
-        assert_eq!(
-            log[0].header("x-amz-content-sha256"),
-            Some(sha256_hex(&log[0].body).as_str())
-        );
+        assert_eq!(log[0].header("x-amz-content-sha256"), Some(sha256_hex(&log[0].body).as_str()));
     }
 
     // 7. MinioClient 委托验证（create_bucket + ensure_bucket）
@@ -202,14 +188,8 @@ async fn ensure_bucket_idempotent_matrix() {
             .build()
             .expect("minio config");
         let client = MinioClient::new(cfg).expect("minio client");
-        client
-            .create_bucket()
-            .await
-            .expect("MinioClient::create_bucket");
-        assert!(!client
-            .ensure_bucket()
-            .await
-            .expect("MinioClient::ensure_bucket 幂等 false"));
+        client.create_bucket().await.expect("MinioClient::create_bucket");
+        assert!(!client.ensure_bucket().await.expect("MinioClient::ensure_bucket 幂等 false"));
         handle.join().expect("server");
         assert_eq!(reqs.lock().expect("log").len(), 2);
     }
@@ -368,10 +348,7 @@ async fn roundtrip_user_metadata_and_conditional_put_mock() {
         .push_metadata("client_version", "0.1.0")
         .push_metadata("created_at", "2026-12-08T00:00:00Z")
         .push_metadata("schema_version", "1");
-    let put_meta = client
-        .put_object(&key, body_v1.clone(), &opts)
-        .await
-        .expect("首次写入");
+    let put_meta = client.put_object(&key, body_v1.clone(), &opts).await.expect("首次写入");
     assert_eq!(put_meta.user_metadata("sha256"), Some(sha_v1.as_str()));
     assert_eq!(
         put_meta.user_metadata("provider_symbol"),
@@ -384,10 +361,7 @@ async fn roundtrip_user_metadata_and_conditional_put_mock() {
     let head_meta = client.head_object(&key).await.expect("head_object");
     assert_eq!(head_meta.user_metadata.len(), 8);
     assert_eq!(head_meta.user_metadata("SHA256"), Some(sha_v1.as_str()));
-    assert_eq!(
-        head_meta.user_metadata("artifact_kind"),
-        Some("quote_snapshot")
-    );
+    assert_eq!(head_meta.user_metadata("artifact_kind"), Some("quote_snapshot"));
     assert_eq!(
         head_meta.user_metadata("provider_symbol"),
         Some("\"^GSPC\""),
@@ -396,10 +370,8 @@ async fn roundtrip_user_metadata_and_conditional_put_mock() {
     assert_eq!(head_meta.user_metadata("schema_version"), Some("1"));
 
     // 5: get_object 完整读回正文 + 全部 8 键
-    let (get_meta, mut stream) = client
-        .get_object(&key, &DownloadOptions::default())
-        .await
-        .expect("get_object");
+    let (get_meta, mut stream) =
+        client.get_object(&key, &DownloadOptions::default()).await.expect("get_object");
     let mut got_bytes = Vec::new();
     while let Some(chunk) = stream.next().await {
         got_bytes.extend_from_slice(&chunk.expect("chunk"));
@@ -412,13 +384,10 @@ async fn roundtrip_user_metadata_and_conditional_put_mock() {
     // 6 & 7: 条件写 with_if_none_match("*") 收到 412 后经 head_object 区分同哈希去重 vs 异哈希冲突
     let body_v2 = Bytes::from_static(br#"{"symbol":"^GSPC","price":9999}"#);
     let sha_v2 = sha256_hex(&body_v2);
-    let conflict_opts = UploadOptions::default()
-        .with_if_none_match("*")
-        .push_metadata("sha256", &sha_v2);
-    let err = client
-        .put_object(&key, body_v2, &conflict_opts)
-        .await
-        .expect_err("已存在键条件写必须 412");
+    let conflict_opts =
+        UploadOptions::default().with_if_none_match("*").push_metadata("sha256", &sha_v2);
+    let err =
+        client.put_object(&key, body_v2, &conflict_opts).await.expect_err("已存在键条件写必须 412");
     assert!(matches!(err, S3Error::Backend { status: 412, .. }));
     let existing = client.head_object(&key).await.expect("冲突后 head");
     assert_eq!(existing.user_metadata("sha256"), Some(sha_v1.as_str()));
@@ -440,10 +409,7 @@ async fn roundtrip_user_metadata_and_conditional_put_mock() {
         )
         .await
         .expect("put_object_stream");
-    assert_eq!(
-        stream_meta.user_metadata("artifact_kind"),
-        Some("stream_archive")
-    );
+    assert_eq!(stream_meta.user_metadata("artifact_kind"), Some("stream_archive"));
     assert_eq!(stream_meta.user_metadata("tags"), Some("a, b"));
 
     server.join().expect("mock server exit cleanly");

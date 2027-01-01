@@ -73,11 +73,7 @@ impl S3Config {
                 Some(key) => format!("/{key}"),
                 None => "/".to_owned(),
             };
-            EndpointParts {
-                url: format!("{scheme}://{host}{canonical_uri}"),
-                host,
-                canonical_uri,
-            }
+            EndpointParts { url: format!("{scheme}://{host}{canonical_uri}"), host, canonical_uri }
         }
     }
 }

@@ -41,10 +41,7 @@ fn env_config() -> MinioConfig {
 }
 
 fn unique_id() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("time")
-        .as_nanos();
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).expect("time").as_nanos();
     format!("{}-{nanos}", std::process::id())
 }
 
@@ -63,35 +60,20 @@ async fn live_minio_ping_and_roundtrip() {
     let k1 = unique_key("single.txt");
     let k2 = unique_key("batch.txt");
     client
-        .put_object(
-            &k1,
-            Bytes::from_static(b"hello minio"),
-            &UploadOptions::default(),
-        )
+        .put_object(&k1, Bytes::from_static(b"hello minio"), &UploadOptions::default())
         .await
         .expect("put_object");
-    let body = client
-        .get_object_bytes(&k1)
-        .await
-        .expect("get_object_bytes");
+    let body = client.get_object_bytes(&k1).await.expect("get_object_bytes");
     assert_eq!(body, Bytes::from_static(b"hello minio"));
 
     let puts = client
-        .put_objects(
-            &[(k2.clone(), Bytes::from_static(b"batch"))],
-            &UploadOptions::default(),
-        )
+        .put_objects(&[(k2.clone(), Bytes::from_static(b"batch"))], &UploadOptions::default())
         .await;
     assert!(puts[0].result.is_ok());
-    let gets = client
-        .get_objects(&[k1.clone(), k2.clone()], &DownloadOptions::default())
-        .await;
+    let gets = client.get_objects(&[k1.clone(), k2.clone()], &DownloadOptions::default()).await;
     assert_eq!(gets.len(), 2);
 
-    let del = client
-        .delete_objects(&[k1, k2])
-        .await
-        .expect("delete_objects");
+    let del = client.delete_objects(&[k1, k2]).await.expect("delete_objects");
     assert!(del.errors.is_empty(), "{del:?}");
 }
 
@@ -101,10 +83,7 @@ async fn live_minio_ensure_bucket_metadata_and_conditional_put() {
     let client = MinioClient::connect(env_config()).await.expect("connect");
     let first = client.ensure_bucket().await.expect("首次 ensure_bucket");
     let second = client.ensure_bucket().await.expect("二次 ensure_bucket");
-    assert!(
-        !second,
-        "已存在桶二次 ensure_bucket 必须返回 false (first={first})"
-    );
+    assert!(!second, "已存在桶二次 ensure_bucket 必须返回 false (first={first})");
 
     let key = unique_key("archive-meta.json");
     let payload = Bytes::from_static(br#"{"symbol":"^GSPC"}"#);
@@ -121,15 +100,10 @@ async fn live_minio_ensure_bucket_metadata_and_conditional_put() {
         .push_metadata("created_at", "2026-12-08T00:00:00Z")
         .push_metadata("schema_version", "1");
 
-    let put_meta = client
-        .put_object(&key, payload.clone(), &options)
-        .await
-        .expect("首次条件写应成功");
+    let put_meta =
+        client.put_object(&key, payload.clone(), &options).await.expect("首次条件写应成功");
     assert_eq!(put_meta.user_metadata("SHA256"), Some(sha.as_str()));
-    assert_eq!(
-        put_meta.user_metadata("artifact_kind"),
-        Some("quote_snapshot")
-    );
+    assert_eq!(put_meta.user_metadata("artifact_kind"), Some("quote_snapshot"));
 
     let head_meta = client.head_object(&key).await.expect("head_object");
     for (k, v) in [
@@ -145,10 +119,8 @@ async fn live_minio_ensure_bucket_metadata_and_conditional_put() {
         assert_eq!(head_meta.user_metadata(k), Some(v), "head_object 键 {k}");
     }
 
-    let (get_meta, mut stream) = client
-        .get_object(&key, &DownloadOptions::default())
-        .await
-        .expect("get_object");
+    let (get_meta, mut stream) =
+        client.get_object(&key, &DownloadOptions::default()).await.expect("get_object");
     let mut got = Vec::new();
     while let Some(chunk) = stream.next().await {
         got.extend_from_slice(&chunk.expect("chunk"));
@@ -157,10 +129,8 @@ async fn live_minio_ensure_bucket_metadata_and_conditional_put() {
     assert_eq!(get_meta.user_metadata("sha256"), Some(sha.as_str()));
     assert_eq!(get_meta.user_metadata("provider_symbol"), Some("^GSPC"));
 
-    let dup_err = client
-        .put_object(&key, payload, &options)
-        .await
-        .expect_err("重复条件写必须返回 412");
+    let dup_err =
+        client.put_object(&key, payload, &options).await.expect_err("重复条件写必须返回 412");
     assert!(matches!(dup_err, S3Error::Backend { status: 412, .. }));
     let existing = client.head_object(&key).await.expect("冲突后 head_object");
     assert_eq!(existing.user_metadata("sha256"), Some(sha.as_str()));
@@ -199,15 +169,8 @@ async fn live_minio_pinned_version() {
     let mut versions = Vec::new();
     let result = check_live_minio_versions(&http, &client, &config, &key, &mut versions).await;
     let removed = join_all(versions.iter().map(|id| async {
-        minio_control_request(
-            &http,
-            &config,
-            Method::DELETE,
-            Some(&key),
-            &[("versionId", id)],
-            "",
-        )
-        .await
+        minio_control_request(&http, &config, Method::DELETE, Some(&key), &[("versionId", id)], "")
+            .await
     }))
     .await;
     let bucket_removed = minio_control_request(&http, &config, Method::DELETE, None, &[], "").await;
@@ -239,22 +202,12 @@ async fn check_live_minio_versions(
     versions: &mut Vec<String>,
 ) -> TestResult<(Bytes, Bytes, String, String, Result<(), S3Error>)> {
     const ENABLED: &str = r#"<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Status>Enabled</Status></VersioningConfiguration>"#;
-    minio_control_request(
-        http,
-        config,
-        Method::PUT,
-        None,
-        &[("versioning", "")],
-        ENABLED,
-    )
-    .await?;
+    minio_control_request(http, config, Method::PUT, None, &[("versioning", "")], ENABLED).await?;
     for data in [LIVE_V1, LIVE_V2] {
         let meta = client
             .put_object_versioned(key, Bytes::from_static(data), &UploadOptions::default())
             .await?;
-        let id = meta
-            .version_id
-            .ok_or_else(|| std::io::Error::other("上传响应缺少版本 ID"))?;
+        let id = meta.version_id.ok_or_else(|| std::io::Error::other("上传响应缺少版本 ID"))?;
         versions.push(id);
     }
     let latest = client.get_object_bytes(key).await?;
@@ -292,16 +245,10 @@ async fn minio_control_request(
     let amz_date = chrono::Utc::now().format("%Y%m%dT%H%M%SZ").to_string();
     let payload_hash = sha256_hex(body.as_bytes());
     let body_md5 = base64::engine::general_purpose::STANDARD.encode(Md5::digest(body.as_bytes()));
-    let mut headers = vec![
-        ("host", host),
-        ("x-amz-content-sha256", &payload_hash),
-        ("x-amz-date", &amz_date),
-    ];
+    let mut headers =
+        vec![("host", host), ("x-amz-content-sha256", &payload_hash), ("x-amz-date", &amz_date)];
     if !body.is_empty() {
-        headers.extend([
-            ("content-type", "application/xml"),
-            ("content-md5", body_md5.as_str()),
-        ]);
+        headers.extend([("content-type", "application/xml"), ("content-md5", body_md5.as_str())]);
     }
     let signature = sign_request(&SignRequest {
         method: method.as_str(),

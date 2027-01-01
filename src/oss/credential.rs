@@ -28,10 +28,7 @@ impl fmt::Debug for OssCredentials {
         f.debug_struct("OssCredentials")
             .field("access_key_id", &self.access_key_id)
             .field("access_key_secret", &"<redacted>")
-            .field(
-                "security_token",
-                &self.security_token.as_ref().map(|_| "<present>"),
-            )
+            .field("security_token", &self.security_token.as_ref().map(|_| "<present>"))
             .finish()
     }
 }

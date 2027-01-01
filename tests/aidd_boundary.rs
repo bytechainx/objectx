@@ -62,9 +62,7 @@ mod oss {
         assert!(!debug.contains("sts-token-value"), "{debug}");
 
         let client = OssClient::new(config).expect("客户端");
-        let url = client
-            .presign_url("dir/object.txt", &PresignOptions::default())
-            .expect("预签名");
+        let url = client.presign_url("dir/object.txt", &PresignOptions::default()).expect("预签名");
         assert!(!url.contains("super-secret-value"), "{url}");
         assert!(url.contains("Signature="), "{url}");
 
@@ -84,10 +82,7 @@ mod oss {
     #[test]
     fn plain_http_is_rejected_outside_loopback() {
         for endpoint in ["http://oss.example.com", "http://10.0.0.1:9000"] {
-            assert!(
-                builder().endpoint(endpoint).build().is_err(),
-                "{endpoint} 必须拒绝"
-            );
+            assert!(builder().endpoint(endpoint).build().is_err(), "{endpoint} 必须拒绝");
         }
         for endpoint in ["http://localhost:9000", "http://127.0.0.1:9000"] {
             builder()
@@ -143,18 +138,14 @@ mod oss {
         )
         .unwrap();
 
-        let error = client
-            .put_object("k", Bytes::from(vec![0_u8; 9]))
-            .await
-            .expect_err("超限必须拒绝");
+        let error =
+            client.put_object("k", Bytes::from(vec![0_u8; 9])).await.expect_err("超限必须拒绝");
         assert!(matches!(error, OssError::Config(_)), "{error:?}");
         assert!(!error.is_retryable(), "本地校验错误不可重试");
 
         // 恰好等于上限：允许（会走到网络层，因此以网络失败告终，但不是 Config）。
-        let error = client
-            .put_object("k", Bytes::from(vec![0_u8; 8]))
-            .await
-            .expect_err("端点不可达");
+        let error =
+            client.put_object("k", Bytes::from(vec![0_u8; 8])).await.expect_err("端点不可达");
         assert!(!matches!(error, OssError::Config(_)), "{error:?}");
     }
 
@@ -182,10 +173,7 @@ mod oss {
         let unreachable = OssClient::new(builder().endpoint("http://localhost:1").build().unwrap())
             .expect("构造不联网");
         let error = unreachable.ping().await.expect_err("不可达必须失败");
-        assert!(
-            matches!(error, OssError::Connection(_) | OssError::Timeout(_)),
-            "{error:?}"
-        );
+        assert!(matches!(error, OssError::Connection(_) | OssError::Timeout(_)), "{error:?}");
         assert!(error.is_retryable(), "网络故障可重试");
 
         let closed = OssClient::new(builder().endpoint("http://localhost:1").build().unwrap())
@@ -250,10 +238,7 @@ mod oss {
         assert_eq!(split_parts(b"abc", 4).len(), 1, "分片大于数据时单片");
         assert_eq!(split_parts(b"abcdef", 2).len(), 3);
         assert_eq!(
-            split_parts(b"abcdef", 4)
-                .iter()
-                .map(|part| part.len())
-                .collect::<Vec<_>>(),
+            split_parts(b"abcdef", 4).iter().map(|part| part.len()).collect::<Vec<_>>(),
             vec![4, 2]
         );
 
@@ -261,10 +246,7 @@ mod oss {
         let options = PresignOptions::default();
         assert_eq!(options.method, "GET");
         assert_eq!(options.expires, Duration::from_secs(3600));
-        let put = PresignOptions {
-            method: "PUT".into(),
-            ..PresignOptions::default()
-        };
+        let put = PresignOptions { method: "PUT".into(), ..PresignOptions::default() };
         let get_url =
             presign_url("https://oss.example.com", "b", "k", "id", "sec", &options).unwrap();
         let put_url = presign_url("https://oss.example.com", "b", "k", "id", "sec", &put).unwrap();
@@ -301,17 +283,12 @@ mod oss {
         pool.close();
         let puts = pool
             .put_objects(
-                &[
-                    ("k1", Bytes::from_static(b"1")),
-                    ("k2", Bytes::from_static(b"2")),
-                ],
+                &[("k1", Bytes::from_static(b"1")), ("k2", Bytes::from_static(b"2"))],
                 &objectx::oss::UploadOptions::default(),
             )
             .await;
         assert_eq!(puts.len(), 2);
-        assert!(puts
-            .iter()
-            .all(|item| matches!(item.result, Err(OssError::Unsupported(_)))));
+        assert!(puts.iter().all(|item| matches!(item.result, Err(OssError::Unsupported(_)))));
         let stats = pool.stats();
         assert_eq!(stats.puts_ok, 0);
         assert_eq!(stats.puts_err, 2, "2 项失败不得被外层再加 1 次：{stats:?}");
@@ -386,10 +363,7 @@ mod s3 {
 
         // 多字节字符按 UTF-8 字节数计数：342 个 3 字节字符 = 1026 字节 > 1024。
         let multibyte_overflow = "中".repeat(MAX_OBJECT_KEY_BYTES / 3 + 1);
-        assert!(
-            ObjectKey::new(multibyte_overflow).is_err(),
-            "多字节字符必须按字节数判定"
-        );
+        assert!(ObjectKey::new(multibyte_overflow).is_err(), "多字节字符必须按字节数判定");
         assert!(ObjectKey::new("中".repeat(300)).is_ok(), "900 字节合法");
 
         for bad in ["", "/a", "..", "a/../b", "a\nb", "a\u{0}b"] {
@@ -400,19 +374,12 @@ mod s3 {
     /// 边界：桶名长度闭区间 3..=63，且形态受校验。
     #[test]
     fn bucket_name_boundaries() {
-        let with_bucket = |bucket: String| {
-            builder()
-                .bucket(bucket)
-                .build()
-                .map(|config| config.bucket.len())
-        };
+        let with_bucket =
+            |bucket: String| builder().bucket(bucket).build().map(|config| config.bucket.len());
         assert!(with_bucket("ab".to_owned()).is_err(), "2 字节过短");
         assert_eq!(with_bucket("abc".to_owned()).unwrap(), 3);
         assert_eq!(with_bucket("a".repeat(MAX_BUCKET_NAME_LEN)).unwrap(), 63);
-        assert!(
-            with_bucket("a".repeat(MAX_BUCKET_NAME_LEN + 1)).is_err(),
-            "64 字节过长"
-        );
+        assert!(with_bucket("a".repeat(MAX_BUCKET_NAME_LEN + 1)).is_err(), "64 字节过长");
         // 形态：不允许大写与下划线（S3 桶名规则）。
         assert!(with_bucket("Bad_Bucket".to_owned()).is_err());
     }
@@ -445,10 +412,7 @@ mod s3 {
     /// 对抗：secret / session token 不得从 Debug、TOML、URL、`SignRequest` 四条出口外泄。
     #[test]
     fn credentials_never_leak_from_any_surface() {
-        let config = builder()
-            .session_token("session-token-value")
-            .build()
-            .unwrap();
+        let config = builder().session_token("session-token-value").build().unwrap();
         let debug = format!("{config:?}");
         assert!(!debug.contains(AK_SECRET), "{debug}");
         assert!(!debug.contains("session-token-value"), "{debug}");
@@ -469,10 +433,7 @@ mod s3 {
         // 预签名 URL 携带会话令牌（这是它能被第三方使用的必要条件），但绝不携带 secret。
         let url = presign_get(&config, &key_for("k"), 60).unwrap();
         assert!(!url.contains(AK_SECRET), "{url}");
-        assert!(
-            url.contains("X-Amz-Security-Token=session-token-value"),
-            "{url}"
-        );
+        assert!(url.contains("X-Amz-Security-Token=session-token-value"), "{url}");
 
         // `SignRequest` 的 Debug 固定渲染 secret 为 `***`。
         let request = SignRequest {
@@ -508,14 +469,9 @@ mod s3 {
         );
         let endpoint = serve("HTTP/1.1 403 Forbidden", body, 2);
         let client = S3Client::new(config(&endpoint)).expect("同步构造");
-        let error = client
-            .get_object_bytes(&key_for("k"))
-            .await
-            .expect_err("403 必须失败");
+        let error = client.get_object_bytes(&key_for("k")).await.expect_err("403 必须失败");
         match &error {
-            S3Error::Backend {
-                status, message, ..
-            } => {
+            S3Error::Backend { status, message, .. } => {
                 assert_eq!(*status, 403);
                 let length = message.chars().count();
                 assert!(
@@ -548,9 +504,7 @@ mod s3 {
 
         // 重试次数有上限，携带瞬时错误码的 4xx 不会无限重试。
         assert_eq!(MAX_RETRY_ATTEMPTS, objectx::s3::HARD_MAX_RETRIES);
-        assert!(objectx::s3::RetryConfig::new(MAX_RETRY_ATTEMPTS + 1, 10)
-            .validate()
-            .is_err());
+        assert!(objectx::s3::RetryConfig::new(MAX_RETRY_ATTEMPTS + 1, 10).validate().is_err());
         assert!(objectx::s3::RetryConfig::new(1, 10).validate().is_ok());
     }
 
@@ -561,19 +515,10 @@ mod s3 {
         let client = S3Client::new(config("http://127.0.0.1:1")).expect("同步构造");
         let key = key_for("k");
 
-        for label in [
-            "put_object",
-            "get_object_bytes",
-            "delete_object",
-            "head_object",
-        ] {
+        for label in ["put_object", "get_object_bytes", "delete_object", "head_object"] {
             let error = match label {
                 "put_object" => client
-                    .put_object(
-                        &key,
-                        bytes::Bytes::from_static(b"x"),
-                        &UploadOptions::default(),
-                    )
+                    .put_object(&key, bytes::Bytes::from_static(b"x"), &UploadOptions::default())
                     .await
                     .err(),
                 "get_object_bytes" => client.get_object_bytes(&key).await.err(),
@@ -602,29 +547,17 @@ mod s3 {
         assert_eq!(puts.len(), keys.len());
         for item in &puts {
             let error = item.result.as_ref().expect_err("批量 put 必须逐项失败");
-            assert!(
-                matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)),
-                "{error:?}"
-            );
+            assert!(matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)), "{error:?}");
             assert!(error.is_retryable(), "{error:?}");
         }
         let gets = client.get_objects(&keys, &DownloadOptions::default()).await;
         assert_eq!(gets.len(), keys.len());
         for item in &gets {
             let error = item.result.as_ref().expect_err("批量 get 必须逐项失败");
-            assert!(
-                matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)),
-                "{error:?}"
-            );
+            assert!(matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)), "{error:?}");
         }
-        let error = client
-            .delete_objects(&keys)
-            .await
-            .expect_err("批量删除必须失败");
-        assert!(
-            matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)),
-            "{error:?}"
-        );
+        let error = client.delete_objects(&keys).await.expect_err("批量删除必须失败");
+        assert!(matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)), "{error:?}");
         assert!(error.is_retryable(), "{error:?}");
 
         assert!(client.list_objects_v2(None, None, None).await.is_err());
@@ -716,9 +649,7 @@ mod minio {
     ];
 
     fn env_guard() -> std::sync::MutexGuard<'static, ()> {
-        let guard = ENV_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let guard = ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         for key in ALL_ENV {
             std::env::remove_var(key);
         }
@@ -751,10 +682,7 @@ mod minio {
         std::env::set_var(ENV_MAX_RETRIES, "not-a-number");
         let num_err = MinioConfig::from_env().expect_err("非法数值必须返回 S3Error::Config");
         assert!(matches!(num_err, S3Error::Config(_)), "{num_err:?}");
-        assert!(
-            !num_err.to_string().contains("not-a-number"),
-            "不得回显非法 env 取值"
-        );
+        assert!(!num_err.to_string().contains("not-a-number"), "不得回显非法 env 取值");
 
         std::env::remove_var(ENV_MAX_RETRIES);
         std::env::set_var(ENV_FORCE_PATH_STYLE, "definitely-not-bool");

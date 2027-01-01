@@ -192,10 +192,7 @@ mod tests {
             "/bucket/key",
         );
         assert_eq!(signature, "i2eNP/BLD/pc/CxWss90UYPvKI4=");
-        assert_eq!(
-            authorization_header("AKID", &signature),
-            format!("OSS AKID:{signature}")
-        );
+        assert_eq!(authorization_header("AKID", &signature), format!("OSS AKID:{signature}"));
     }
 
     #[test]
@@ -222,10 +219,7 @@ mod tests {
         assert_eq!(complete, "/b/k?uploadId=u1");
 
         // 空子资源集合退化为无 query 形态
-        assert_eq!(
-            canonicalized_resource_with_subresources("b", "k", &[]),
-            "/b/k"
-        );
+        assert_eq!(canonicalized_resource_with_subresources("b", "k", &[]), "/b/k");
         // 空值子资源退化为裸 key
         assert_eq!(
             canonicalized_resource_with_subresources("b", "k", &[("uploads", Some(""))]),
@@ -240,10 +234,7 @@ mod tests {
     /// 侧钉住密钥规整的两个分支，与下面的差分测试互为补充。
     #[test]
     fn hmac_accepts_any_key_length() {
-        assert_eq!(
-            sign_v1("", "GET", "", "", "0", "", "/b/k"),
-            "ZzHpvyYxaoI4l7tLSO5f+Tw4Rso="
-        );
+        assert_eq!(sign_v1("", "GET", "", "", "0", "", "/b/k"), "ZzHpvyYxaoI4l7tLSO5f+Tw4Rso=");
         assert_eq!(
             sign_v1(&"k".repeat(200), "GET", "", "", "0", "", "/b/k"),
             "qD+QtQV2jO7MIau5+WtM5Nmk6RE="
@@ -292,10 +283,7 @@ mod tests {
             "e8e99d0f45237d786d6bbaa7965c7808bbff1a91"
         );
         // 空密钥 + 空消息：仍须是合法的 20 字节摘要，而不是任何形式的空值。
-        assert_eq!(
-            to_hex(&hmac_sha1(b"", b"")),
-            "fbdb1d1b18aa6c08324b7d64b71fb76370690e1d"
-        );
+        assert_eq!(to_hex(&hmac_sha1(b"", b"")), "fbdb1d1b18aa6c08324b7d64b71fb76370690e1d");
         // 分组边界：64 字节不哈希、65 字节先哈希。
         assert_eq!(
             to_hex(&hmac_sha1(&[0_u8; 64], b"msg")),

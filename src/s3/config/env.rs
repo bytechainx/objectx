@@ -7,10 +7,7 @@ use crate::s3::error::{S3Error, S3Result};
 
 /// 读取 trim 后非空的环境变量。
 pub(super) fn env_trimmed(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
+    std::env::var(name).ok().map(|value| value.trim().to_owned()).filter(|value| !value.is_empty())
 }
 
 /// 读取并解析环境变量；解析失败只报告变量名，不回显取值。

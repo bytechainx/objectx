@@ -204,9 +204,7 @@ impl StsCredentialProvider {
     pub fn new(config: StsConfig, base_credentials: OssCredentials) -> OssResult<Self> {
         config.validate()?;
         if base_credentials.security_token.is_some() {
-            return Err(OssError::Config(
-                "sts base credentials 不允许携带 security_token".into(),
-            ));
+            return Err(OssError::Config("sts base credentials 不允许携带 security_token".into()));
         }
         let http = reqwest::Client::builder()
             .timeout(config.request_timeout)
@@ -232,18 +230,9 @@ impl StsCredentialProvider {
     /// 调用 STS `AssumeRole` 并解析临时凭据（不缓存）。
     async fn assume_role_once(&self) -> OssResult<CachedCredentials> {
         let params = build_assume_role_params(&self.inner.config, &self.inner.base_credentials);
-        let url = format!(
-            "{}?{}",
-            self.inner.config.endpoint.trim_end_matches('/'),
-            params
-        );
-        let response = self
-            .inner
-            .http
-            .get(&url)
-            .send()
-            .await
-            .map_err(|error| map_sts_network(&error))?;
+        let url = format!("{}?{}", self.inner.config.endpoint.trim_end_matches('/'), params);
+        let response =
+            self.inner.http.get(&url).send().await.map_err(|error| map_sts_network(&error))?;
         let status = response.status();
         let body = response
             .text()
@@ -292,10 +281,7 @@ pub(crate) fn build_assume_role_params(config: &StsConfig, base: &OssCredentials
     let mut pairs: Vec<(String, String)> = vec![
         ("AccessKeyId".into(), base.access_key_id.clone()),
         ("Action".into(), STS_ACTION_ASSUME_ROLE.into()),
-        (
-            "DurationSeconds".into(),
-            config.duration_seconds.to_string(),
-        ),
+        ("DurationSeconds".into(), config.duration_seconds.to_string()),
         ("RoleArn".into(), config.role_arn.clone()),
         ("RoleSessionName".into(), config.role_session_name.clone()),
         ("SignatureMethod".into(), "HMAC-SHA1".into()),
@@ -312,10 +298,8 @@ pub(crate) fn build_assume_role_params(config: &StsConfig, base: &OssCredentials
         .collect::<Vec<_>>()
         .join("&");
     let string_to_sign = format!("GET&%2F&{}", rpc_encode(&canonical_query));
-    let signature = hmac_sha1(
-        format!("{}&", base.access_key_secret).as_bytes(),
-        string_to_sign.as_bytes(),
-    );
+    let signature =
+        hmac_sha1(format!("{}&", base.access_key_secret).as_bytes(), string_to_sign.as_bytes());
     let signature_b64 = base64::engine::general_purpose::STANDARD.encode(signature);
     let signature_encoded = rpc_encode(&signature_b64);
     format!("{canonical_query}&Signature={signature_encoded}")
@@ -353,9 +337,7 @@ fn parse_assume_role_response(xml: &str) -> OssResult<CachedCredentials> {
     // STS 错误响应：<Error><Code>..</Code><Message>..</Message></Error>
     if let Some(code) = xml_find(xml, "<Code>", "</Code>") {
         let message = xml_find(xml, "<Message>", "</Message>").unwrap_or_default();
-        return Err(OssError::Backend(format!(
-            "sts AssumeRole 失败: {code}: {message}"
-        )));
+        return Err(OssError::Backend(format!("sts AssumeRole 失败: {code}: {message}")));
     }
     let access_key_id = xml_find(xml, "<AccessKeyId>", "</AccessKeyId>")
         .ok_or_else(|| OssError::Serialization("sts 响应缺 AccessKeyId".into()))?;
@@ -412,10 +394,7 @@ mod tests {
 
     #[test]
     fn rpc_encode_follows_aliyun_rules() {
-        assert_eq!(
-            rpc_encode("acs:ram::1:role/x"),
-            "acs%3Aram%3A%3A1%3Arole%2Fx"
-        );
+        assert_eq!(rpc_encode("acs:ram::1:role/x"), "acs%3Aram%3A%3A1%3Arole%2Fx");
         assert_eq!(rpc_encode("a-b_c.d~e"), "a-b_c.d~e");
         assert_eq!(rpc_encode("a b"), "a%20b");
         assert_eq!(rpc_encode("100%"), "100%25");
@@ -450,10 +429,7 @@ mod tests {
 </Credentials></AssumeRoleResult></AssumeRoleResponse>"#;
         let cached = parse_assume_role_response(xml).expect("parse");
         assert_eq!(cached.credentials.access_key_id, "STS.xxx");
-        assert_eq!(
-            cached.credentials.security_token.as_deref(),
-            Some("token-value")
-        );
+        assert_eq!(cached.credentials.security_token.as_deref(), Some("token-value"));
         assert_eq!(cached.expires_at.to_rfc3339(), "2030-01-01T00:00:00+00:00");
     }
 
@@ -469,14 +445,8 @@ mod tests {
     #[test]
     fn config_validate_rejects_bad_role_arn() {
         assert!(StsConfig::default().validate().is_err());
-        assert!(StsConfig::default()
-            .role_arn("not-an-arn")
-            .validate()
-            .is_err());
-        assert!(StsConfig::default()
-            .role_arn("acs:ram::123:role/ok")
-            .validate()
-            .is_ok());
+        assert!(StsConfig::default().role_arn("not-an-arn").validate().is_err());
+        assert!(StsConfig::default().role_arn("acs:ram::123:role/ok").validate().is_ok());
     }
 
     #[test]

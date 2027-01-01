@@ -5,10 +5,7 @@
     clippy::unreachable,
     reason = "基准测试允许使用 unwrap/expect/panic/unreachable 快速失败"
 )]
-#![expect(
-    clippy::print_stdout,
-    reason = "基准测试需向标准输出打印耗时与吞吐结果"
-)]
+#![expect(clippy::print_stdout, reason = "基准测试需向标准输出打印耗时与吞吐结果")]
 //! ossx 热路径：`OssConfig` 构建校验 + Signature V1 签名纯函数。
 //!
 //! 纯本地路径，不发起任何网络请求、不依赖阿里云 OSS 服务。
@@ -79,8 +76,5 @@ fn main() {
         black_box((i, &config, &header));
     }
     let elapsed = start.elapsed();
-    println!(
-        "bench_ossx_hot_path: iters={n} total={elapsed:?} per_iter={:?}",
-        elapsed / n
-    );
+    println!("bench_ossx_hot_path: iters={n} total={elapsed:?} per_iter={:?}", elapsed / n);
 }

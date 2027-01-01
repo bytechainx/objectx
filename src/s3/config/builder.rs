@@ -20,9 +20,7 @@ impl S3ConfigBuilder {
     /// 从默认值开始。
     #[must_use]
     pub fn new() -> Self {
-        Self {
-            inner: S3Config::default(),
-        }
+        Self { inner: S3Config::default() }
     }
 
     /// 从已有配置开始（便于在既有配置上覆盖少量字段）。
@@ -114,9 +112,8 @@ impl S3ConfigBuilder {
     /// 设置连接超时（`None` 表示不单独限制）。
     #[must_use]
     pub fn connect_timeout(mut self, timeout: Option<Duration>) -> Self {
-        self.inner.connect_timeout_ms = timeout.map_or(0, |timeout| {
-            u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX)
-        });
+        self.inner.connect_timeout_ms =
+            timeout.map_or(0, |timeout| u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX));
         self
     }
 

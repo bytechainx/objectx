@@ -320,10 +320,7 @@ fn hit(kind: &'static str, id: &'static str) {
 fn assert_manifest_wellformed() {
     let mut seen = BTreeSet::new();
     for (kind, id) in E2E_MANIFEST {
-        assert!(
-            matches!(*kind, "fn" | "type" | "field" | "const" | "variant"),
-            "未知类别 {kind}"
-        );
+        assert!(matches!(*kind, "fn" | "type" | "field" | "const" | "variant"), "未知类别 {kind}");
         assert!(seen.insert((kind, id)), "清单重复：{kind} {id}");
     }
 }
@@ -410,36 +407,15 @@ async fn e2e_oss_offline_fail_closed() {
         (ENV_ENDPOINT, "FOUNDATIONX_OBJECTX_OSS_ENDPOINT"),
         (ENV_BUCKET, "FOUNDATIONX_OBJECTX_OSS_BUCKET"),
         (ENV_ACCESS_KEY_ID, "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_ID"),
-        (
-            ENV_ACCESS_KEY_SECRET,
-            "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_SECRET",
-        ),
+        (ENV_ACCESS_KEY_SECRET, "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_SECRET"),
         (ENV_REGION, "FOUNDATIONX_OBJECTX_OSS_REGION"),
-        (
-            ENV_REQUEST_TIMEOUT_MS,
-            "FOUNDATIONX_OBJECTX_OSS_REQUEST_TIMEOUT_MS",
-        ),
-        (
-            ENV_OPERATION_DEADLINE_MS,
-            "FOUNDATIONX_OBJECTX_OSS_OPERATION_DEADLINE_MS",
-        ),
-        (
-            ENV_ACQUIRE_TIMEOUT_MS,
-            "FOUNDATIONX_OBJECTX_OSS_ACQUIRE_TIMEOUT_MS",
-        ),
+        (ENV_REQUEST_TIMEOUT_MS, "FOUNDATIONX_OBJECTX_OSS_REQUEST_TIMEOUT_MS"),
+        (ENV_OPERATION_DEADLINE_MS, "FOUNDATIONX_OBJECTX_OSS_OPERATION_DEADLINE_MS"),
+        (ENV_ACQUIRE_TIMEOUT_MS, "FOUNDATIONX_OBJECTX_OSS_ACQUIRE_TIMEOUT_MS"),
         (ENV_MAX_IN_FLIGHT, "FOUNDATIONX_OBJECTX_OSS_MAX_IN_FLIGHT"),
-        (
-            ENV_MAX_OBJECT_BYTES,
-            "FOUNDATIONX_OBJECTX_OSS_MAX_OBJECT_BYTES",
-        ),
-        (
-            ENV_MAX_BUFFER_BYTES,
-            "FOUNDATIONX_OBJECTX_OSS_MAX_BUFFER_BYTES",
-        ),
-        (
-            ENV_MAX_ERROR_BODY_BYTES,
-            "FOUNDATIONX_OBJECTX_OSS_MAX_ERROR_BODY_BYTES",
-        ),
+        (ENV_MAX_OBJECT_BYTES, "FOUNDATIONX_OBJECTX_OSS_MAX_OBJECT_BYTES"),
+        (ENV_MAX_BUFFER_BYTES, "FOUNDATIONX_OBJECTX_OSS_MAX_BUFFER_BYTES"),
+        (ENV_MAX_ERROR_BODY_BYTES, "FOUNDATIONX_OBJECTX_OSS_MAX_ERROR_BODY_BYTES"),
     ] {
         assert_eq!(name, value);
         let id = name.trim_start_matches("FOUNDATIONX_OBJECTX_OSS_");
@@ -518,9 +494,7 @@ max_in_flight = 2
 request_timeout_ms = 2000
 operation_deadline_ms = 4000
 "#;
-    let guard = ENV_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let guard = ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     clear_oss_env();
     std::env::set_var(ENV_ACCESS_KEY_ID, "toml-id");
     std::env::set_var(ENV_ACCESS_KEY_SECRET, "toml-secret");
@@ -538,19 +512,14 @@ operation_deadline_ms = 4000
     hit("type", "OssClient");
     let client = OssClient::new(config.clone()).expect("new 不联网");
     hit("fn", "OssClient::new");
-    let connected = OssClient::connect(config.clone())
-        .await
-        .expect("connect 不打桶");
+    let connected = OssClient::connect(config.clone()).await.expect("connect 不打桶");
     hit("fn", "OssClient::connect");
     assert!(client.ping().await.is_err());
     hit("fn", "OssClient::ping");
     let health = connected.health_check().await.expect("结构化健康");
     hit("fn", "OssClient::health_check");
     assert!(!health.ready);
-    assert!(connected
-        .put_object("e2e/key.txt", Bytes::from_static(b"x"))
-        .await
-        .is_err());
+    assert!(connected.put_object("e2e/key.txt", Bytes::from_static(b"x")).await.is_err());
     hit("fn", "OssClient::put_object");
     assert!(connected.get_object("e2e/key.txt").await.is_err());
     hit("fn", "OssClient::get_object");
@@ -564,9 +533,7 @@ operation_deadline_ms = 4000
     hit("type", "OssPool");
     let pool = OssPool::new(config.clone()).expect("pool new");
     hit("fn", "OssPool::new");
-    let pool2 = OssPool::connect(config.clone())
-        .await
-        .expect("pool connect");
+    let pool2 = OssPool::connect(config.clone()).await.expect("pool connect");
     hit("fn", "OssPool::connect");
     assert!(pool.ping().await.is_err());
     hit("fn", "OssPool::ping");
@@ -582,10 +549,8 @@ operation_deadline_ms = 4000
     hit("fn", "sign_v1");
     assert!(authorization_header("id", &sig).starts_with("OSS id:"));
     hit("fn", "authorization_header");
-    assert!(
-        canonicalized_resource_with_subresources("b", "k", &[("uploads", None)])
-            .contains("uploads")
-    );
+    assert!(canonicalized_resource_with_subresources("b", "k", &[("uploads", None)])
+        .contains("uploads"));
     hit("fn", "canonicalized_resource_with_subresources");
     assert_eq!(split_parts(b"abc", 2).len(), 2);
     hit("fn", "split_parts");
@@ -620,10 +585,6 @@ operation_deadline_ms = 4000
 
 /// 扩展离线面：配置读写、重试配置、凭据提供者、类型访问器、以及数据面在
 /// 不可达端点下的 fail-closed 路径（全部真实调用，供 llvm-cov 计数）。
-#[expect(
-    clippy::too_many_lines,
-    reason = "离线 E2E 按公开面清单顺序覆盖全部公开 API，集中编排便于与清单核对"
-)]
 async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &OssPool) {
     hit("type", "OssConfigBuilder");
     hit("field", "OssConfig::endpoint");
@@ -690,9 +651,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         .access_key_secret("secret");
     with_tok = with_tok.security_token("tok");
     hit("fn", "OssConfigBuilder::security_token");
-    let _ = with_tok
-        .build()
-        .expect("含 security_token 的 build 必须成功");
+    let _ = with_tok.build().expect("含 security_token 的 build 必须成功");
 
     // 凭据与健康/统计的结构体访问器
     hit("type", "OssCredentials");
@@ -704,17 +663,9 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("fn", "CredentialProvider::provider_name");
     hit("fn", "CredentialProvider::get_credentials");
     let provider = StaticCredentialProvider::new("id", "sec", None);
-    assert_eq!(
-        provider.provider_name(),
-        "static",
-        "静态凭据提供者应登记为 static"
-    );
+    assert_eq!(provider.provider_name(), "static", "静态凭据提供者应登记为 static");
     let creds = provider.get_credentials().await.expect("静态凭据恒 Ok");
-    let _ = (
-        &creds.access_key_id,
-        &creds.access_key_secret,
-        &creds.security_token,
-    );
+    let _ = (&creds.access_key_id, &creds.access_key_secret, &creds.security_token);
 
     hit("type", "OssHealth");
     hit("field", "OssHealth::ready");
@@ -722,12 +673,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("field", "OssHealth::latency_ms");
     hit("field", "OssHealth::detail");
     let health = client.health_check().await.expect("结构化健康");
-    let _ = (
-        health.ready,
-        health.bucket_accessible,
-        health.latency_ms,
-        &health.detail,
-    );
+    let _ = (health.ready, health.bucket_accessible, health.latency_ms, &health.detail);
 
     hit("type", "OssPoolStats");
     hit("field", "OssPoolStats::in_flight");
@@ -767,12 +713,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("fn", "RetryConfig::validate");
     hit("fn", "RetryConfig::delay_for");
     let fixed = RetryConfig::fixed(2, 10);
-    let _ = (
-        fixed.max_attempts,
-        fixed.base_delay_ms,
-        fixed.max_delay_ms,
-        fixed.jitter_ratio,
-    );
+    let _ = (fixed.max_attempts, fixed.base_delay_ms, fixed.max_delay_ms, fixed.jitter_ratio);
     fixed.validate().expect("fixed 配置合法");
     let _ = fixed.delay_for(0);
     let exp = RetryConfig::exponential(3, 10, 100, 0.5);
@@ -781,11 +722,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     // 对象键 / 元数据 / 选项类型访问器
     hit("type", "ObjectKey");
     hit("fn", "ObjectKey::as_str");
-    assert_eq!(
-        ObjectKey::new("a/b").expect("合法 key").as_str(),
-        "a/b",
-        "对象键须保留路径分隔符"
-    );
+    assert_eq!(ObjectKey::new("a/b").expect("合法 key").as_str(), "a/b", "对象键须保留路径分隔符");
     hit("type", "ObjectMeta");
     hit("fn", "ObjectMeta::with_size");
     hit("field", "ObjectMeta::size");
@@ -794,13 +731,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("field", "ObjectMeta::version_id");
     hit("field", "ObjectMeta::checksum");
     let meta = ObjectMeta::with_size(7);
-    let _ = (
-        meta.size,
-        &meta.etag,
-        &meta.content_type,
-        &meta.version_id,
-        &meta.checksum,
-    );
+    let _ = (meta.size, &meta.etag, &meta.content_type, &meta.version_id, &meta.checksum);
     hit("type", "DownloadOptions");
     hit("fn", "DownloadOptions::with_range");
     hit("field", "DownloadOptions::range");
@@ -848,13 +779,8 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
                 .expect("loopback 配置"),
         )
         .expect("client");
-        let _ = orphan_client
-            .put_object_multipart("orphan-key", Bytes::from_static(b"x"), 1)
-            .await;
-        handle
-            .join()
-            .expect("分片桩线程")
-            .expect("分片桩应完成应答");
+        let _ = orphan_client.put_object_multipart("orphan-key", Bytes::from_static(b"x"), 1).await;
+        handle.join().expect("分片桩线程").expect("分片桩应完成应答");
         let audits = orphan_client.multipart_orphan_audits();
         assert!(!audits.is_empty(), "abort 失败后必须登记 orphan 审计");
         for audit in &audits {
@@ -876,31 +802,15 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     upload_config.endpoint = endpoint;
     let upload_client = OssClient::new(upload_config.clone()).expect("构造 OSS 客户端");
     let upload_pool = OssPool::new(upload_config).expect("构造 OSS 客户端池");
-    let options = UploadOptions {
-        forbid_overwrite: true,
-        ..UploadOptions::default()
-    };
-    let result = upload_client
-        .put_object_with("upload-key", Bytes::from_static(b"x"), &options)
-        .await;
-    let conflict = upload_pool
-        .put_object_with("upload-key", Bytes::from_static(b"y"), &options)
-        .await;
-    let requests = handle
-        .join()
-        .expect("上传桩线程")
-        .expect("上传桩应完成应答");
+    let options = UploadOptions { forbid_overwrite: true, ..UploadOptions::default() };
+    let result =
+        upload_client.put_object_with("upload-key", Bytes::from_static(b"x"), &options).await;
+    let conflict =
+        upload_pool.put_object_with("upload-key", Bytes::from_static(b"y"), &options).await;
+    let requests = handle.join().expect("上传桩线程").expect("上传桩应完成应答");
     let result: PutObjectOutput = result.expect("上传应返回回执");
-    assert_eq!(
-        result.etag.as_deref(),
-        Some("etag-e2e"),
-        "PUT 须返回响应中的 ETag"
-    );
-    assert_eq!(
-        result.version_id.as_deref(),
-        Some("v1"),
-        "PUT 须返回响应中的版本 ID"
-    );
+    assert_eq!(result.etag.as_deref(), Some("etag-e2e"), "PUT 须返回响应中的 ETag");
+    assert_eq!(result.version_id.as_deref(), Some("v1"), "PUT 须返回响应中的版本 ID");
     assert!(
         matches!(conflict, Err(OssError::Backend(message)) if message.contains(" status=409 Conflict ")),
         "禁止覆盖时须返回携带 HTTP 409 的后端错误"
@@ -924,32 +834,20 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     let _: Option<objectx::oss::ByteStream> = None;
     let _: Option<objectx::oss::OssResult<()>> = None;
     let _: Option<&dyn CredentialProvider> = None;
-    let _ = (
-        byte_stream_from_bytes(Bytes::from_static(b"x")),
-        default_retry_config(),
-    );
+    let _ = (byte_stream_from_bytes(Bytes::from_static(b"x")), default_retry_config());
     hit("fn", "byte_stream_from_bytes");
     hit("fn", "default_retry_config");
     hit("fn", "is_oss_retryable");
     let _ = is_oss_retryable(&OssError::Connection("n".into()));
     let retry_for_helpers = default_retry_config();
     hit("fn", "with_retry_default");
-    let _ = with_retry_default(&retry_for_helpers, "e2e", || async {
-        Ok::<_, OssError>(())
-    })
-    .await;
+    let _ = with_retry_default(&retry_for_helpers, "e2e", || async { Ok::<_, OssError>(()) }).await;
     hit("fn", "with_retry");
-    let _ = with_retry(&retry_for_helpers, "e2e", || async {
+    let _ = with_retry(&retry_for_helpers, "e2e", || async { Ok::<_, OssError>(()) }).await;
+    hit("fn", "with_retry_deadline");
+    let _ = with_retry_deadline(&retry_for_helpers, "e2e", Duration::from_secs(1), || async {
         Ok::<_, OssError>(())
     })
-    .await;
-    hit("fn", "with_retry_deadline");
-    let _ = with_retry_deadline(
-        &retry_for_helpers,
-        "e2e",
-        Duration::from_secs(1),
-        || async { Ok::<_, OssError>(()) },
-    )
     .await;
 
     // 客户端/池 的配置与重试访问器 + 构造器变体
@@ -1003,28 +901,19 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("fn", "OssClient::initiate_multipart");
     let _ = client.initiate_multipart("k").await;
     hit("fn", "OssClient::upload_part");
-    let _ = client
-        .upload_part("k", "upl", 1, Bytes::from_static(b"x"))
-        .await;
+    let _ = client.upload_part("k", "upl", 1, Bytes::from_static(b"x")).await;
     hit("fn", "OssClient::complete_multipart");
-    let _ = client
-        .complete_multipart("k", "upl", vec![(1, "etag".into())])
-        .await;
+    let _ = client.complete_multipart("k", "upl", vec![(1, "etag".into())]).await;
     hit("fn", "OssClient::abort_multipart");
     let _ = client.abort_multipart("k", "upl").await;
     hit("fn", "OssClient::put_object_multipart");
-    let _ = client
-        .put_object_multipart("k", Bytes::from_static(b"x"), 1)
-        .await;
+    let _ = client.put_object_multipart("k", Bytes::from_static(b"x"), 1).await;
 
     // ── 批量面：扇出 put/get + DeleteMultipleObjects（不可达端点 fail-closed）──
     hit("type", "BatchItem");
     hit("field", "BatchItem::key");
     hit("field", "BatchItem::result");
-    let batch_item: BatchItem<()> = BatchItem {
-        key: "k".to_owned(),
-        result: Ok(()),
-    };
+    let batch_item: BatchItem<()> = BatchItem { key: "k".to_owned(), result: Ok(()) };
     let _ = (batch_item.key, batch_item.result);
     hit("type", "DeleteError");
     hit("field", "DeleteError::key");
@@ -1038,10 +927,8 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("type", "DeleteObjectsResult");
     hit("field", "DeleteObjectsResult::deleted");
     hit("field", "DeleteObjectsResult::errors");
-    let delete_result = DeleteObjectsResult {
-        deleted: vec!["k".to_owned()],
-        errors: vec![delete_error],
-    };
+    let delete_result =
+        DeleteObjectsResult { deleted: vec!["k".to_owned()], errors: vec![delete_error] };
     let _ = (&delete_result.deleted, &delete_result.errors);
     hit("const", "MAX_DELETE_OBJECTS");
     assert_eq!(MAX_DELETE_OBJECTS, 1_000, "单次 OSS 批量删除上限须符合协议");
@@ -1049,10 +936,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("fn", "OssClient::put_objects");
     let _ = client
         .put_objects(
-            &[
-                ("k1", Bytes::from_static(b"x")),
-                ("k2", Bytes::from_static(b"y")),
-            ],
+            &[("k1", Bytes::from_static(b"x")), ("k2", Bytes::from_static(b"y"))],
             &UploadOptions::default(),
         )
         .await;
@@ -1062,18 +946,11 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     let _ = client.delete_objects(&["k1", "k2"]).await;
     // 非法 key 在发请求前整体拒绝（fail-closed，不依赖网络）。
     assert!(
-        matches!(
-            client.delete_objects(&["../escape"]).await,
-            Err(OssError::Config(_))
-        ),
+        matches!(client.delete_objects(&["../escape"]).await, Err(OssError::Config(_))),
         "批量删除须在发送请求前拒绝遍历路径"
     );
     assert_eq!(
-        client
-            .delete_objects(&[])
-            .await
-            .expect("空批量删除")
-            .deleted,
+        client.delete_objects(&[]).await.expect("空批量删除").deleted,
         Vec::<String>::new(),
         "空键列表应返回空删除结果"
     );
@@ -1083,10 +960,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     hit("fn", "OssPool::put_objects");
     let _ = pool
         .put_objects(
-            &[
-                ("k1", Bytes::from_static(b"x")),
-                ("k2", Bytes::from_static(b"y")),
-            ],
+            &[("k1", Bytes::from_static(b"x")), ("k2", Bytes::from_static(b"y"))],
             &UploadOptions::default(),
         )
         .await;
@@ -1102,11 +976,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     let _ = pool.delete_objects(&["k1", "k2"]).await;
     hit("fn", "OssPool::put_stream");
     let _ = pool
-        .put_stream(
-            "k",
-            byte_stream_from_bytes(Bytes::from_static(b"x")),
-            UploadOptions::default(),
-        )
+        .put_stream("k", byte_stream_from_bytes(Bytes::from_static(b"x")), UploadOptions::default())
         .await;
     hit("fn", "OssPool::get_stream");
     let _ = pool.get_stream("k", DownloadOptions::default()).await;
@@ -1129,20 +999,10 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
     .expect("带 token 的 presign 必须成功");
 
     {
-        let _guard = ENV_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = ENV_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let values = [
-            (
-                "ENV_STS_ENDPOINT",
-                ENV_STS_ENDPOINT,
-                "https://sts.example.com",
-            ),
-            (
-                "ENV_STS_ROLE_ARN",
-                ENV_STS_ROLE_ARN,
-                "acs:ram::123456789012:role/e2e",
-            ),
+            ("ENV_STS_ENDPOINT", ENV_STS_ENDPOINT, "https://sts.example.com"),
+            ("ENV_STS_ROLE_ARN", ENV_STS_ROLE_ARN, "acs:ram::123456789012:role/e2e"),
             ("ENV_STS_SESSION_NAME", ENV_STS_SESSION_NAME, "e2e-sts"),
             ("ENV_STS_DURATION_SECONDS", ENV_STS_DURATION_SECONDS, "900"),
         ];
@@ -1158,10 +1018,7 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         let parsed = sts_config_from_env().expect("STS 环境配置应有效");
         assert_eq!(parsed.endpoint, values[0].2, "STS 须从环境变量读取服务地址");
         assert_eq!(parsed.role_arn, values[1].2, "STS 须从环境变量读取角色 ARN");
-        assert_eq!(
-            parsed.role_session_name, values[2].2,
-            "STS 须从环境变量读取会话名"
-        );
+        assert_eq!(parsed.role_session_name, values[2].2, "STS 须从环境变量读取会话名");
         assert_eq!(parsed.duration_seconds, 900, "STS 须从环境变量读取会话时长");
         hit("fn", "sts_config_from_env");
     }
@@ -1203,16 +1060,8 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         },
     )
     .expect("sts provider 构造不联网");
-    assert_eq!(
-        sts_provider.provider_name(),
-        "sts-assume-role",
-        "STS 凭据提供者须标识 AssumeRole"
-    );
-    assert_eq!(
-        sts_provider.cached_ttl_seconds().await,
-        None,
-        "首次获取凭据前应没有缓存 TTL"
-    );
+    assert_eq!(sts_provider.provider_name(), "sts-assume-role", "STS 凭据提供者须标识 AssumeRole");
+    assert_eq!(sts_provider.cached_ttl_seconds().await, None, "首次获取凭据前应没有缓存 TTL");
 
     hit("type", "LifecycleRule");
     hit("field", "LifecycleRule::id");
@@ -1232,23 +1081,13 @@ async fn phase_extended_offline(config: &OssConfig, client: &OssClient, pool: &O
         rule.expiration_days,
         rule.abort_multipart_upload_days,
     );
-    assert_eq!(
-        rule.status,
-        LifecycleStatus::Enabled,
-        "生命周期规则须保留已启用状态"
-    );
+    assert_eq!(rule.status, LifecycleStatus::Enabled, "生命周期规则须保留已启用状态");
     let disabled = LifecycleStatus::Disabled;
-    assert_ne!(
-        disabled,
-        LifecycleStatus::Enabled,
-        "禁用的生命周期状态须可与启用状态区分"
-    );
+    assert_ne!(disabled, LifecycleStatus::Enabled, "禁用的生命周期状态须可与启用状态区分");
 
     // bucket lifecycle 数据面在不可达端点下 fail-closed（真实调用触达函数体）
     hit("fn", "OssClient::put_bucket_lifecycle");
-    let _ = client
-        .put_bucket_lifecycle(&[LifecycleRule::abort_multipart_upload("r", 7)])
-        .await;
+    let _ = client.put_bucket_lifecycle(&[LifecycleRule::abort_multipart_upload("r", 7)]).await;
     hit("fn", "OssClient::get_bucket_lifecycle");
     let _ = client.get_bucket_lifecycle().await;
     hit("fn", "OssClient::delete_bucket_lifecycle");
@@ -1300,11 +1139,7 @@ fn register_loopback(name: &str) {
     let Ok(existing) = std::fs::read_to_string("/etc/hosts") else {
         return;
     };
-    if existing
-        .lines()
-        .flat_map(|line| line.split_whitespace())
-        .any(|token| token == name)
-    {
+    if existing.lines().flat_map(|line| line.split_whitespace()).any(|token| token == name) {
         return;
     }
     if let Ok(mut file) = std::fs::OpenOptions::new().append(true).open("/etc/hosts") {
@@ -1351,47 +1186,32 @@ fn read_request_head(
         if remaining.is_zero() {
             return Err(IoError::new(ErrorKind::TimedOut, "HTTP 桩读取请求头超时"));
         }
-        let read = read_chunk(
-            &mut bytes[used..],
-            remaining.min(Duration::from_millis(500)),
-        )?;
+        let read = read_chunk(&mut bytes[used..], remaining.min(Duration::from_millis(500)))?;
         if read == 0 {
-            return Err(IoError::new(
-                ErrorKind::UnexpectedEof,
-                "HTTP 请求头提前结束",
-            ));
+            return Err(IoError::new(ErrorKind::UnexpectedEof, "HTTP 请求头提前结束"));
         }
         let search_start = used.saturating_sub(3);
         used += read;
-        if let Some(end) = bytes[search_start..used]
-            .windows(4)
-            .position(|part| part == b"\r\n\r\n")
+        if let Some(end) = bytes[search_start..used].windows(4).position(|part| part == b"\r\n\r\n")
         {
             let text = String::from_utf8_lossy(&bytes[..search_start + end]);
             let mut lines = text.split("\r\n");
             let request = lines.next().unwrap_or_default().to_owned();
             let forbid_overwrite =
-                lines
-                    .filter_map(|line| line.split_once(':'))
-                    .any(|(name, value)| {
-                        name.eq_ignore_ascii_case("x-oss-forbid-overwrite")
-                            && value.trim().eq_ignore_ascii_case("true")
-                    });
+                lines.filter_map(|line| line.split_once(':')).any(|(name, value)| {
+                    name.eq_ignore_ascii_case("x-oss-forbid-overwrite")
+                        && value.trim().eq_ignore_ascii_case("true")
+                });
             return Ok((request, forbid_overwrite));
         }
     }
-    Err(IoError::new(
-        ErrorKind::InvalidData,
-        "HTTP 请求头超过 16 KiB",
-    ))
+    Err(IoError::new(ErrorKind::InvalidData, "HTTP 请求头超过 16 KiB"))
 }
 
 #[test]
 fn scripted_request_head_handles_fragmentation_and_errors() {
     fn parse(mut reader: impl Read) -> io::Result<(String, bool)> {
-        read_request_head(Instant::now() + Duration::from_secs(3), |buf, _| {
-            reader.read(buf)
-        })
+        read_request_head(Instant::now() + Duration::from_secs(3), |buf, _| reader.read(buf))
     }
 
     let first = b"PUT /upload-key HTTP/1.1\r\nX-OSS-Forbid".as_slice();
@@ -1404,14 +1224,9 @@ fn scripted_request_head_handles_fragmentation_and_errors() {
 
     let body = b"PUT /upload-key HTTP/1.1\r\n\r\nx-oss-forbid-overwrite: true";
     assert!(!parse(body.as_slice()).expect("应忽略请求体").1);
+    assert_eq!(parse(first).expect_err("应拒绝提前结束").kind(), ErrorKind::UnexpectedEof);
     assert_eq!(
-        parse(first).expect_err("应拒绝提前结束").kind(),
-        ErrorKind::UnexpectedEof
-    );
-    assert_eq!(
-        parse([b'x'; MAX_REQUEST_HEAD_BYTES].as_slice())
-            .expect_err("应拒绝超限请求头")
-            .kind(),
+        parse([b'x'; MAX_REQUEST_HEAD_BYTES].as_slice()).expect_err("应拒绝超限请求头").kind(),
         ErrorKind::InvalidData
     );
 }
@@ -1432,10 +1247,7 @@ fn scripted_request_head_stops_after_deadline_between_chunks() {
         Ok(1)
     });
     assert_eq!(reads, 1);
-    assert_eq!(
-        result.expect_err("不完整请求头应超时").kind(),
-        ErrorKind::TimedOut
-    );
+    assert_eq!(result.expect_err("不完整请求头应超时").kind(), ErrorKind::TimedOut);
 }
 
 type ScriptedRequests = io::Result<Vec<(String, bool)>>;
