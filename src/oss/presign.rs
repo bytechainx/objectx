@@ -23,11 +23,7 @@ pub struct PresignOptions {
 
 impl Default for PresignOptions {
     fn default() -> Self {
-        Self {
-            method: "GET".into(),
-            expires: Duration::from_secs(3600),
-            content_type: None,
-        }
+        Self { method: "GET".into(), expires: Duration::from_secs(3600), content_type: None }
     }
 }
 
@@ -71,15 +67,7 @@ pub fn presign_url(
     access_key_secret: &str,
     options: &PresignOptions,
 ) -> OssResult<String> {
-    presign_url_with_token(
-        endpoint,
-        bucket,
-        key,
-        access_key_id,
-        access_key_secret,
-        None,
-        options,
-    )
+    presign_url_with_token(endpoint, bucket, key, access_key_id, access_key_secret, None, options)
 }
 
 /// 生成带 STS `security-token` 的 Signature V1 预签名 URL。
@@ -208,15 +196,8 @@ mod tests {
             expires: Duration::from_secs(600),
             content_type: Some("application/octet-stream".into()),
         };
-        let url = presign_url(
-            "https://oss.example.com/",
-            "bucket",
-            "key",
-            "id",
-            "sec",
-            &options,
-        )
-        .expect("presign");
+        let url = presign_url("https://oss.example.com/", "bucket", "key", "id", "sec", &options)
+            .expect("presign");
         assert!(url.starts_with("https://bucket.oss.example.com/key?"));
     }
 
@@ -240,15 +221,7 @@ mod tests {
             &PresignOptions::default()
         )
         .is_err());
-        assert!(presign_url(
-            "https://",
-            "b",
-            "k",
-            "id",
-            "sec",
-            &PresignOptions::default()
-        )
-        .is_err());
+        assert!(presign_url("https://", "b", "k", "id", "sec", &PresignOptions::default()).is_err());
     }
 
     /// 固定过期时间戳 → 固定签名摘要（纯函数，确定性可回归）。
@@ -304,10 +277,7 @@ mod tests {
 
     #[test]
     fn presign_url_is_stable_within_same_second() {
-        let options = PresignOptions {
-            expires: Duration::from_secs(9999),
-            ..Default::default()
-        };
+        let options = PresignOptions { expires: Duration::from_secs(9999), ..Default::default() };
         // Expires = now + TTL；跨秒时会变化，同一秒内必须完全一致。
         for _ in 0..32 {
             let first = presign_url("https://oss.example.com", "b", "k", "id", "sec", &options)
@@ -373,10 +343,8 @@ mod tests {
 
     #[test]
     fn huge_ttl_saturates_without_panic() {
-        let options = PresignOptions {
-            expires: Duration::from_secs(u64::MAX),
-            ..Default::default()
-        };
+        let options =
+            PresignOptions { expires: Duration::from_secs(u64::MAX), ..Default::default() };
         let url = presign_url("https://oss.example.com", "b", "k", "id", "sec", &options)
             .expect("presign");
         assert!(url.contains("&Expires="));

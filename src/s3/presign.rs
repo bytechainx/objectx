@@ -38,11 +38,7 @@ pub struct PresignOptions {
 
 impl Default for PresignOptions {
     fn default() -> Self {
-        Self {
-            method: "GET".to_owned(),
-            expires_in_secs: 3_600,
-            now: None,
-        }
+        Self { method: "GET".to_owned(), expires_in_secs: 3_600, now: None }
     }
 }
 
@@ -50,21 +46,13 @@ impl PresignOptions {
     /// `GET` 预签名选项。
     #[must_use]
     pub fn get(expires_in_secs: u64) -> Self {
-        Self {
-            method: "GET".to_owned(),
-            expires_in_secs,
-            now: None,
-        }
+        Self { method: "GET".to_owned(), expires_in_secs, now: None }
     }
 
     /// `PUT` 预签名选项。
     #[must_use]
     pub fn put(expires_in_secs: u64) -> Self {
-        Self {
-            method: "PUT".to_owned(),
-            expires_in_secs,
-            now: None,
-        }
+        Self { method: "PUT".to_owned(), expires_in_secs, now: None }
     }
 
     /// 固定签名时刻（便于复现签名结果）。
@@ -116,18 +104,13 @@ pub fn presign_url(
     let now = options.now.unwrap_or_else(Utc::now);
     let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
     let date = now.format("%Y%m%d").to_string();
-    let expires = options
-        .expires_in_secs
-        .clamp(1, HARD_MAX_PRESIGN_EXPIRES_SECS);
+    let expires = options.expires_in_secs.clamp(1, HARD_MAX_PRESIGN_EXPIRES_SECS);
     let target = config.endpoint_parts(Some(key.as_str()));
     let scope = sign::credential_scope(&date, &config.region, S3_SERVICE);
 
     let mut owned: Vec<(&str, String)> = vec![
         ("X-Amz-Algorithm", sign::ALGORITHM.to_owned()),
-        (
-            "X-Amz-Credential",
-            format!("{}/{scope}", config.access_key_id),
-        ),
+        ("X-Amz-Credential", format!("{}/{scope}", config.access_key_id)),
         ("X-Amz-Date", amz_date.clone()),
         ("X-Amz-Expires", expires.to_string()),
         ("X-Amz-SignedHeaders", PRESIGN_SIGNED_HEADERS.to_owned()),
@@ -135,10 +118,8 @@ pub fn presign_url(
     if let Some(token) = &config.session_token {
         owned.push(("X-Amz-Security-Token", token.clone()));
     }
-    let query: Vec<(&str, &str)> = owned
-        .iter()
-        .map(|(name, value)| (*name, value.as_str()))
-        .collect();
+    let query: Vec<(&str, &str)> =
+        owned.iter().map(|(name, value)| (*name, value.as_str())).collect();
 
     let canonical = sign::canonical_request(
         &options.method,
@@ -200,18 +181,13 @@ mod tests {
     }
 
     fn fixed_now() -> DateTime<Utc> {
-        Utc.with_ymd_and_hms(2013, 5, 24, 0, 0, 0)
-            .single()
-            .expect("合法时间")
+        Utc.with_ymd_and_hms(2013, 5, 24, 0, 0, 0).single().expect("合法时间")
     }
 
     /// 解析预签名 URL 的查询参数（不做百分号解码）。
     fn query_pairs(url: &str) -> BTreeMap<String, String> {
         let parsed = url::Url::parse(url).expect("预签名 URL 必须合法");
-        parsed
-            .query_pairs()
-            .map(|(name, value)| (name.into_owned(), value.into_owned()))
-            .collect()
+        parsed.query_pairs().map(|(name, value)| (name.into_owned(), value.into_owned())).collect()
     }
 
     #[test]
@@ -223,30 +199,14 @@ mod tests {
             "{url}"
         );
         let params = query_pairs(&url);
-        assert_eq!(
-            params.get("X-Amz-Algorithm").map(String::as_str),
-            Some("AWS4-HMAC-SHA256")
-        );
+        assert_eq!(params.get("X-Amz-Algorithm").map(String::as_str), Some("AWS4-HMAC-SHA256"));
         assert_eq!(params.get("X-Amz-Expires").map(String::as_str), Some("900"));
-        assert_eq!(
-            params.get("X-Amz-SignedHeaders").map(String::as_str),
-            Some("host")
-        );
-        assert!(params
-            .get("X-Amz-Date")
-            .is_some_and(|value| value.ends_with('Z')));
+        assert_eq!(params.get("X-Amz-SignedHeaders").map(String::as_str), Some("host"));
+        assert!(params.get("X-Amz-Date").is_some_and(|value| value.ends_with('Z')));
         // 凭据范围：`{AKID}/{date}/{region}/{service}/aws4_request`（日期随时间变化）。
-        let credential = params
-            .get("X-Amz-Credential")
-            .expect("必须含 X-Amz-Credential");
-        assert!(
-            credential.starts_with(&format!("{AWS_DOC_EXAMPLE_ACCESS_KEY}/")),
-            "{credential}"
-        );
-        assert!(
-            credential.ends_with("/us-east-1/s3/aws4_request"),
-            "{credential}"
-        );
+        let credential = params.get("X-Amz-Credential").expect("必须含 X-Amz-Credential");
+        assert!(credential.starts_with(&format!("{AWS_DOC_EXAMPLE_ACCESS_KEY}/")), "{credential}");
+        assert!(credential.ends_with("/us-east-1/s3/aws4_request"), "{credential}");
         assert_eq!(credential.rsplit('/').count(), 5, "{credential}");
         assert!(params.get("X-Amz-Signature").is_some_and(|signature| {
             signature.len() == 64 && signature.chars().all(|c| c.is_ascii_hexdigit())
@@ -267,10 +227,7 @@ mod tests {
                 format!("{AWS_DOC_EXAMPLE_ACCESS_KEY}/20130524/us-east-1/s3/aws4_request").as_str()
             )
         );
-        assert_eq!(
-            params.get("X-Amz-Date").map(String::as_str),
-            Some("20130524T000000Z")
-        );
+        assert_eq!(params.get("X-Amz-Date").map(String::as_str), Some("20130524T000000Z"));
 
         // GET 与 PUT 的方法不同，签名必须不同。
         let get_url = presign_url(&config(), &key, &PresignOptions::get(120).at(fixed_now()))
@@ -288,26 +245,16 @@ mod tests {
         assert_eq!(lower.get("X-Amz-Expires").map(String::as_str), Some("1"));
 
         let upper = query_pairs(
-            &presign_url(
-                &config(),
-                &key,
-                &PresignOptions::get(u64::MAX).at(fixed_now()),
-            )
-            .expect("预签名必须成功"),
+            &presign_url(&config(), &key, &PresignOptions::get(u64::MAX).at(fixed_now()))
+                .expect("预签名必须成功"),
         );
-        assert_eq!(
-            upper.get("X-Amz-Expires").map(String::as_str),
-            Some("604800")
-        );
+        assert_eq!(upper.get("X-Amz-Expires").map(String::as_str), Some("604800"));
 
         let normal = query_pairs(
             &presign_url(&config(), &key, &PresignOptions::get(3_600).at(fixed_now()))
                 .expect("预签名必须成功"),
         );
-        assert_eq!(
-            normal.get("X-Amz-Expires").map(String::as_str),
-            Some("3600")
-        );
+        assert_eq!(normal.get("X-Amz-Expires").map(String::as_str), Some("3600"));
     }
 
     #[test]
@@ -349,22 +296,14 @@ mod tests {
     #[test]
     fn session_token_is_signed_and_present() {
         let base = config();
-        let with_token = S3Config {
-            session_token: Some("session-token-value".to_owned()),
-            ..base.clone()
-        };
+        let with_token =
+            S3Config { session_token: Some("session-token-value".to_owned()), ..base.clone() };
         let key = ObjectKey::new("test.txt").expect("合法键");
         let options = PresignOptions::get(60).at(fixed_now());
         let url = presign_url(&with_token, &key, &options).expect("预签名必须成功");
-        assert!(
-            url.contains("X-Amz-Security-Token=session-token-value"),
-            "{url}"
-        );
+        assert!(url.contains("X-Amz-Security-Token=session-token-value"), "{url}");
         // 加入 token 后签名必然变化。
-        assert_ne!(
-            url,
-            presign_url(&base, &key, &options).expect("预签名必须成功")
-        );
+        assert_ne!(url, presign_url(&base, &key, &options).expect("预签名必须成功"));
     }
 
     #[test]
@@ -381,10 +320,7 @@ mod tests {
             "{url}"
         );
 
-        let virtual_hosted = S3Config {
-            force_path_style: false,
-            ..path_style
-        };
+        let virtual_hosted = S3Config { force_path_style: false, ..path_style };
         let url = presign_get(&virtual_hosted, &key, 60).expect("预签名必须成功");
         assert!(
             url.starts_with("https://examplebucket.minio.example.com:9000/dir/a%20b.txt?"),

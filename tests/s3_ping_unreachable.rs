@@ -74,10 +74,7 @@ async fn ping_on_unreachable_endpoint_returns_err() {
     let client = S3Client::new(config("http://127.0.0.1:1")).expect("同步构造必须成功");
 
     let error = client.ping().await.expect_err("127.0.0.1:1 必须 ping 失败");
-    assert!(
-        matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)),
-        "{error:?}"
-    );
+    assert!(matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)), "{error:?}");
     assert!(error.is_retryable(), "连接类错误应可重试");
 }
 
@@ -97,19 +94,10 @@ async fn data_plane_on_unreachable_endpoint_returns_err() {
     let client = S3Client::new(config("http://127.0.0.1:1")).expect("同步构造必须成功");
     let key = ObjectKey::new("k").expect("合法键");
 
-    for label in [
-        "put_object",
-        "get_object_bytes",
-        "head_object",
-        "delete_object",
-    ] {
+    for label in ["put_object", "get_object_bytes", "head_object", "delete_object"] {
         let failed = match label {
             "put_object" => client
-                .put_object(
-                    &key,
-                    bytes::Bytes::from_static(b"x"),
-                    &UploadOptions::default(),
-                )
+                .put_object(&key, bytes::Bytes::from_static(b"x"), &UploadOptions::default())
                 .await
                 .is_err(),
             "get_object_bytes" => client.get_object_bytes(&key).await.is_err(),
@@ -119,10 +107,7 @@ async fn data_plane_on_unreachable_endpoint_returns_err() {
         assert!(failed, "{label} 对不可达端点必须返回 Err");
     }
 
-    assert!(client
-        .get_object(&key, &objectx::s3::DownloadOptions::default())
-        .await
-        .is_err());
+    assert!(client.get_object(&key, &objectx::s3::DownloadOptions::default()).await.is_err());
     assert!(client.list_objects_v2(None, None, None).await.is_err());
 }
 
@@ -132,10 +117,7 @@ async fn ping_treats_forbidden_as_reachable() {
     let (endpoint, server) = serve("HTTP/1.1 403 Forbidden", "", 2);
     let client = S3Client::new(config(&endpoint)).expect("同步构造必须成功");
 
-    client
-        .ping()
-        .await
-        .expect("403 表示端点可达但无权限，应返回 Ok");
+    client.ping().await.expect("403 表示端点可达但无权限，应返回 Ok");
     let health = client.health_check().await.expect("健康检查");
     assert!(health.healthy, "403 仍算健康");
     server.join().expect("服务线程必须正常结束");
@@ -158,11 +140,7 @@ async fn ping_surfaces_server_errors_by_status() {
 
     let error = client.ping().await.expect_err("500 必须返回 Err");
     match &error {
-        S3Error::Backend {
-            status,
-            code,
-            message,
-        } => {
+        S3Error::Backend { status, code, message } => {
             assert_eq!(*status, 500);
             // HEAD 响应没有正文，S3 错误码无从提取，只能依赖状态码分类。
             assert!(code.is_none(), "{code:?}");
@@ -197,16 +175,9 @@ async fn get_extracts_s3_error_code_and_message() {
     let client = S3Client::new(config(&endpoint)).expect("同步构造必须成功");
     let key = ObjectKey::new("missing.txt").expect("合法键");
 
-    let error = client
-        .get_object_bytes(&key)
-        .await
-        .expect_err("404 必须返回 Err");
+    let error = client.get_object_bytes(&key).await.expect_err("404 必须返回 Err");
     match &error {
-        S3Error::Backend {
-            status,
-            code,
-            message,
-        } => {
+        S3Error::Backend { status, code, message } => {
             assert_eq!(*status, 404);
             assert_eq!(code.as_deref(), Some("NoSuchKey"));
             assert!(message.contains("does not exist"), "{message}");
@@ -231,17 +202,11 @@ async fn oversized_error_message_is_truncated() {
     let client = S3Client::new(config(&endpoint)).expect("同步构造必须成功");
     let key = ObjectKey::new("k").expect("合法键");
 
-    let error = client
-        .get_object_bytes(&key)
-        .await
-        .expect_err("403 必须返回 Err");
+    let error = client.get_object_bytes(&key).await.expect_err("403 必须返回 Err");
     match &error {
         S3Error::Backend { message, .. } => {
             let length = message.chars().count();
-            assert!(
-                length <= LIMIT + 1,
-                "错误消息必须被截断，实际 {length} 字符"
-            );
+            assert!(length <= LIMIT + 1, "错误消息必须被截断，实际 {length} 字符");
         }
         other => panic!("意外的错误类型: {other:?}"),
     }

@@ -46,10 +46,7 @@ impl OssPool {
     ) -> OssResult<ObjectMeta> {
         let key = normalize_key(&key.into())?;
         let part_size = validate_stream_upload_options(&opts)?;
-        let content_type = opts
-            .content_type
-            .as_deref()
-            .unwrap_or("application/octet-stream");
+        let content_type = opts.content_type.as_deref().unwrap_or("application/octet-stream");
         let max_object_bytes =
             u64::try_from(self.inner.config.max_object_bytes).unwrap_or(u64::MAX);
         let max_parts = u32::try_from(MAX_MULTIPART_PARTS).unwrap_or(u32::MAX);
@@ -66,17 +63,12 @@ impl OssPool {
 
         // 任一失败路径经 `?` 返回错误；已发起的 multipart 由 `StreamAbortGuard`
         // 在 Drop 时统一补偿（spawn 异步 abort，失败写 orphan 审计）。
-        while let NextPart::Part {
-            data: part,
-            is_last,
-        } = reader.next_part().await?
-        {
+        while let NextPart::Part { data: part, is_last } = reader.next_part().await? {
             let part_number = next_part_number(uploaded.len(), max_parts)?;
             // 只有「首个分片即最后一个分片」时走单次 PUT，避免无谓的 multipart 往返。
             if upload_id.is_none() && is_last {
                 let _permit = self.acquire().await?;
-                self.put_once(&key, &part, Some(content_type), opts.sse_enabled, false)
-                    .await?;
+                self.put_once(&key, &part, Some(content_type), opts.sse_enabled, false).await?;
                 return Ok(ObjectMeta::with_size(reader.total));
             }
             let mp_id = if let Some(id) = upload_id.as_deref() {
@@ -87,9 +79,7 @@ impl OssPool {
                 guard = Some(StreamAbortGuard::new(self, &key, &id));
                 upload_id.insert(id).as_str()
             };
-            let etag = self
-                .upload_stream_part(&key, mp_id, part_number, part, &opts)
-                .await?;
+            let etag = self.upload_stream_part(&key, mp_id, part_number, part, &opts).await?;
             uploaded.push((part_number, etag));
             if is_last {
                 break;
@@ -99,8 +89,7 @@ impl OssPool {
         // 走到这里仍无 upload_id ⟺ 流为空：按空对象单次 PUT 处理。
         let Some(mp_id) = upload_id else {
             let _permit = self.acquire().await?;
-            self.put_once(&key, &[], Some(content_type), opts.sse_enabled, false)
-                .await?;
+            self.put_once(&key, &[], Some(content_type), opts.sse_enabled, false).await?;
             return Ok(ObjectMeta::with_size(0));
         };
         let _permit = self.acquire().await?;
@@ -169,12 +158,7 @@ impl OssPool {
                 "GET error body",
             )
             .await?;
-            return Err(status_error(
-                "GET stream",
-                &key,
-                status,
-                &String::from_utf8_lossy(&body),
-            ));
+            return Err(status_error("GET stream", &key, status, &String::from_utf8_lossy(&body)));
         }
         let meta = object_meta_from_headers(response.headers());
         let stream = bounded_response_stream(response, self.inner.config.max_object_bytes);
@@ -196,8 +180,7 @@ impl OssPool {
             let data = part.clone();
             async move {
                 let _permit = self.acquire().await?;
-                self.upload_part_once(key, upload_id, part_number, data, sse)
-                    .await
+                self.upload_part_once(key, upload_id, part_number, data, sse).await
             }
         })
         .await
@@ -219,28 +202,18 @@ impl OssPool {
         if audits.len() < ORPHAN_AUDIT_CAPACITY {
             audits.push_back(audit);
         } else {
-            self.inner
-                .orphan_audit_overflow
-                .fetch_add(1, Ordering::Relaxed);
+            self.inner.orphan_audit_overflow.fetch_add(1, Ordering::Relaxed);
         }
     }
 }
 
 fn validate_stream_upload_options(opts: &UploadOptions) -> OssResult<usize> {
-    if opts
-        .metadata
-        .as_ref()
-        .is_some_and(|metadata| !metadata.is_empty())
-    {
+    if opts.metadata.as_ref().is_some_and(|metadata| !metadata.is_empty()) {
         return Err(OssError::Unsupported(
             "put_stream 暂不支持自定义 metadata（x-oss-meta-* 需参与 V1 签名）".into(),
         ));
     }
-    let part_size = if opts.part_size > 0 {
-        opts.part_size
-    } else {
-        DEFAULT_STREAM_PART_BYTES
-    };
+    let part_size = if opts.part_size > 0 { opts.part_size } else { DEFAULT_STREAM_PART_BYTES };
     if !(MIN_MULTIPART_PART_BYTES..=MAX_MULTIPART_PART_BYTES).contains(&part_size) {
         return Err(OssError::Config(format!(
             "put_stream part_size 必须在 {MIN_MULTIPART_PART_BYTES}..={MAX_MULTIPART_PART_BYTES} 范围内"
@@ -252,9 +225,7 @@ fn validate_stream_upload_options(opts: &UploadOptions) -> OssResult<usize> {
 fn next_part_number(uploaded_len: usize, max_parts: u32) -> OssResult<u32> {
     match u32::try_from(uploaded_len + 1) {
         Ok(number) if number <= max_parts => Ok(number),
-        _ => Err(OssError::Config(format!(
-            "multipart 分片数超过上限 {MAX_MULTIPART_PARTS}"
-        ))),
+        _ => Err(OssError::Config(format!("multipart 分片数超过上限 {MAX_MULTIPART_PARTS}"))),
     }
 }
 
@@ -296,9 +267,8 @@ impl StreamPartReader {
             }
             match time::timeout(self.request_timeout, self.stream.next()).await {
                 Ok(Some(Ok(chunk))) => {
-                    self.total = self
-                        .total
-                        .saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
+                    self.total =
+                        self.total.saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
                     if self.total > self.max_object_bytes {
                         return Err(OssError::Config(format!(
                             "stream 对象大小超过上限 {}",
@@ -340,17 +310,14 @@ fn bounded_response_stream(response: Response, max_object_bytes: usize) -> ByteS
                 Ok(Some(chunk)) => match remaining.checked_sub(chunk.len()) {
                     Some(left) => Some((Ok(chunk), (response, Some(left)))),
                     None => Some((
-                        Err(OssError::Config(
-                            "get_stream 累计字节数超过 max_object_bytes".into(),
-                        )),
+                        Err(OssError::Config("get_stream 累计字节数超过 max_object_bytes".into())),
                         (response, None),
                     )),
                 },
                 Ok(None) => None,
-                Err(error) => Some((
-                    Err(map_network("GET stream", &error)),
-                    (response, Some(remaining)),
-                )),
+                Err(error) => {
+                    Some((Err(map_network("GET stream", &error)), (response, Some(remaining))))
+                }
             }
         },
     ))

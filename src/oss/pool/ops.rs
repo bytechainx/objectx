@@ -59,18 +59,10 @@ impl OssPool {
         if status.is_success() {
             return Ok(output);
         }
-        let body = read_limited_body(
-            response,
-            self.inner.config.max_error_body_bytes,
-            "PUT error body",
-        )
-        .await?;
-        Err(status_error(
-            "PUT",
-            key,
-            status,
-            &String::from_utf8_lossy(&body),
-        ))
+        let body =
+            read_limited_body(response, self.inner.config.max_error_body_bytes, "PUT error body")
+                .await?;
+        Err(status_error("PUT", key, status, &String::from_utf8_lossy(&body)))
     }
 
     pub(super) async fn get_once(&self, key: &str) -> OssResult<Bytes> {
@@ -98,27 +90,16 @@ impl OssPool {
         if status.is_success() {
             let max_object_bytes =
                 u64::try_from(self.inner.config.max_object_bytes).unwrap_or(u64::MAX);
-            if response
-                .content_length()
-                .is_some_and(|length| length > max_object_bytes)
-            {
+            if response.content_length().is_some_and(|length| length > max_object_bytes) {
                 return Err(OssError::Config("对象过大，请改用 get_stream".into()));
             }
             return read_limited_body(response, self.inner.config.max_buffer_bytes, "GET body")
                 .await;
         }
-        let body = read_limited_body(
-            response,
-            self.inner.config.max_error_body_bytes,
-            "GET error body",
-        )
-        .await?;
-        Err(status_error(
-            "GET",
-            key,
-            status,
-            &String::from_utf8_lossy(&body),
-        ))
+        let body =
+            read_limited_body(response, self.inner.config.max_error_body_bytes, "GET error body")
+                .await?;
+        Err(status_error("GET", key, status, &String::from_utf8_lossy(&body)))
     }
 
     pub(super) async fn delete_once(&self, key: &str) -> OssResult<()> {
@@ -155,12 +136,7 @@ impl OssPool {
             "DELETE error body",
         )
         .await?;
-        Err(status_error(
-            "DELETE",
-            key,
-            status,
-            &String::from_utf8_lossy(&body),
-        ))
+        Err(status_error("DELETE", key, status, &String::from_utf8_lossy(&body)))
     }
 
     /// 单个 chunk 的 `DeleteMultipleObjects` 请求（并发许可由调用方持有）。
@@ -215,12 +191,9 @@ impl OssPool {
                 &String::from_utf8_lossy(&body),
             ));
         }
-        let bytes = read_limited_body(
-            response,
-            self.inner.config.max_buffer_bytes,
-            "DELETE_MULTIPLE body",
-        )
-        .await?;
+        let bytes =
+            read_limited_body(response, self.inner.config.max_buffer_bytes, "DELETE_MULTIPLE body")
+                .await?;
         parse_delete_result(&String::from_utf8_lossy(&bytes))
     }
 
@@ -252,17 +225,9 @@ impl OssPool {
         if status == StatusCode::NOT_FOUND {
             return Err(OssError::Backend(format!("oss HEAD not found key={key}")));
         }
-        let body = read_limited_body(
-            response,
-            self.inner.config.max_error_body_bytes,
-            "HEAD error body",
-        )
-        .await?;
-        Err(status_error(
-            "HEAD",
-            key,
-            status,
-            &String::from_utf8_lossy(&body),
-        ))
+        let body =
+            read_limited_body(response, self.inner.config.max_error_body_bytes, "HEAD error body")
+                .await?;
+        Err(status_error("HEAD", key, status, &String::from_utf8_lossy(&body)))
     }
 }

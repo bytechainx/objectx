@@ -56,10 +56,7 @@ mod oss {
         let manifest =
             std::fs::read_to_string(format!("{MANIFEST}/Cargo.toml")).expect("Cargo.toml");
         for internal in ["kernel", "contracts", "observex", "resiliencx"] {
-            assert!(
-                !manifest.contains(internal),
-                "不得依赖内部 crate：{internal}"
-            );
+            assert!(!manifest.contains(internal), "不得依赖内部 crate：{internal}");
         }
         // 签名与预签名是纯函数：不需要任何客户端句柄即可工作。
         let signature = sign_v1("secret", "GET", "", "", "date", "", "/bucket/key");
@@ -88,14 +85,7 @@ mod oss {
         // ObjectKey 构造期校验：空 / 前导 `/` / `..` / 控制字符 / 超长全部拒绝。
         assert_eq!(ObjectKey::new("dir/k.txt").unwrap().as_str(), "dir/k.txt");
         let too_long = "k".repeat(MAX_OBJECT_KEY_BYTES + 1);
-        for bad in [
-            "",
-            "/leading",
-            "../escape",
-            "a/../b",
-            "line\nbreak",
-            too_long.as_str(),
-        ] {
+        for bad in ["", "/leading", "../escape", "a/../b", "line\nbreak", too_long.as_str()] {
             assert!(ObjectKey::new(bad).is_err(), "非法 key {bad:?} 必须拒绝");
         }
 
@@ -116,17 +106,10 @@ mod oss {
         assert_eq!(MAX_MULTIPART_PART_BYTES, 512 * 1024 * 1024);
         assert_eq!(objectx::oss::MAX_MULTIPART_PARTS, 10_000);
         assert_eq!(split_parts(b"", 4).len(), 0);
-        assert_eq!(
-            split_parts(b"abc", 0).len(),
-            1,
-            "part_size=0 按整段返回单片"
-        );
+        assert_eq!(split_parts(b"abc", 0).len(), 1, "part_size=0 按整段返回单片");
 
         // 环境变量以常量登记（前缀统一）。
-        assert_eq!(
-            objectx::oss::ENV_ENDPOINT,
-            "FOUNDATIONX_OBJECTX_OSS_ENDPOINT"
-        );
+        assert_eq!(objectx::oss::ENV_ENDPOINT, "FOUNDATIONX_OBJECTX_OSS_ENDPOINT");
         assert_eq!(
             objectx::oss::ENV_ACCESS_KEY_SECRET,
             "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_SECRET"
@@ -153,15 +136,9 @@ mod oss {
         };
 
         // 越界 fail-closed；恰好等于硬上界放行。
-        assert!(builder()
-            .max_in_flight(HARD_MAX_IN_FLIGHT + 1)
-            .build()
-            .is_err());
+        assert!(builder().max_in_flight(HARD_MAX_IN_FLIGHT + 1).build().is_err());
         builder().max_in_flight(HARD_MAX_IN_FLIGHT).build().unwrap();
-        assert!(builder()
-            .max_error_body_bytes(HARD_MAX_ERROR_BODY_BYTES + 1)
-            .build()
-            .is_err());
+        assert!(builder().max_error_body_bytes(HARD_MAX_ERROR_BODY_BYTES + 1).build().is_err());
 
         // 超时/deadline 关系。
         assert!(builder().request_timeout(Duration::ZERO).build().is_err());
@@ -176,11 +153,7 @@ mod oss {
         retry.validate().expect("默认重试配置必须合法");
         assert!(retry.delay_for(1) > Duration::ZERO);
         assert!(retry.validate().is_ok());
-        assert!(
-            RetryConfig::exponential(MAX_RETRY_ATTEMPTS + 1, 10, 100, 0.1)
-                .validate()
-                .is_err()
-        );
+        assert!(RetryConfig::exponential(MAX_RETRY_ATTEMPTS + 1, 10, 100, 0.1).validate().is_err());
     }
 
     /// S-4：`AccessKeySecret` 只进入签名计算，Debug / 错误消息 / URL 均不回显；
@@ -199,10 +172,7 @@ mod oss {
         assert!(!debug.contains("super-secret-value"), "{debug}");
         assert!(!debug.contains("sts-token-value"), "{debug}");
         assert!(debug.contains("<redacted>"), "{debug}");
-        assert!(
-            !debug.contains("LTAI5tVeryLongAccessKeyId"),
-            "AK id 需中间脱敏"
-        );
+        assert!(!debug.contains("LTAI5tVeryLongAccessKeyId"), "AK id 需中间脱敏");
 
         // 错误消息永不回显 secret。
         let error = OssError::Connection("oss GET network: connection reset".into());
@@ -253,16 +223,10 @@ mod oss {
             "cargo package --no-verify",
             "cargo bench --bench hot_path_oss -- --quick",
         ] {
-            assert!(
-                standard.contains(command),
-                "验收命令 {command:?} 必须登记在 docs/标准.md"
-            );
+            assert!(standard.contains(command), "验收命令 {command:?} 必须登记在 docs/标准.md");
         }
         for coverage in ["签名已知向量", "凭据脱敏回归", "ObjectKey", "重试分类"] {
-            assert!(
-                standard.contains(coverage),
-                "覆盖清单 {coverage:?} 必须登记在 docs/标准.md"
-            );
+            assert!(standard.contains(coverage), "覆盖清单 {coverage:?} 必须登记在 docs/标准.md");
         }
     }
 
@@ -271,25 +235,18 @@ mod oss {
     #[test]
     fn assert_quality_gates() {
         let lib = std::fs::read_to_string(format!("{MANIFEST}/src/lib.rs")).expect("src/lib.rs");
-        for attribute in [
-            "#![forbid(unsafe_code)]",
-            "#![deny(missing_docs)]",
-            "#![deny(unreachable_pub)]",
-        ] {
+        for attribute in
+            ["#![forbid(unsafe_code)]", "#![deny(missing_docs)]", "#![deny(unreachable_pub)]"]
+        {
             assert!(lib.contains(attribute), "crate 级属性不得移除：{attribute}");
         }
-        assert!(
-            lib.contains("public_api_surface"),
-            "公共 API 面必须由 lib.rs 的逐项点名测试锁定"
-        );
+        assert!(lib.contains("public_api_surface"), "公共 API 面必须由 lib.rs 的逐项点名测试锁定");
         assert!(
             std::path::Path::new(MANIFEST).join("docs/API.md").is_file(),
             "新增/删除导出必须同步 docs/API.md"
         );
         assert!(
-            std::path::Path::new(MANIFEST)
-                .join("docs/标准.md")
-                .is_file(),
+            std::path::Path::new(MANIFEST).join("docs/标准.md").is_file(),
             "新增/删除导出必须同步 docs/标准.md"
         );
     }
@@ -332,10 +289,7 @@ mod s3 {
         let manifest =
             std::fs::read_to_string(format!("{MANIFEST}/Cargo.toml")).expect("Cargo.toml");
         for forbidden in ["aws-sdk", "aws-sigv4", "kernel", "contracts", "rusoto"] {
-            assert!(
-                !manifest.contains(forbidden),
-                "不得依赖 {forbidden}（SigV4 为手写实现）"
-            );
+            assert!(!manifest.contains(forbidden), "不得依赖 {forbidden}（SigV4 为手写实现）");
         }
         // 签名是可独立使用的纯函数：不需要任何客户端句柄。
         let signature = sign_request(&SignRequest {
@@ -350,20 +304,12 @@ mod s3 {
             access_key_id: AK_ID,
             secret_access_key: AK_SECRET,
         });
-        assert!(signature
-            .authorization
-            .starts_with("AWS4-HMAC-SHA256 Credential="));
+        assert!(signature.authorization.starts_with("AWS4-HMAC-SHA256 Credential="));
         assert_eq!(signature.signed_headers, "host");
-        assert_eq!(
-            signature.credential_scope,
-            "20130524/us-east-1/s3/aws4_request"
-        );
+        assert_eq!(signature.credential_scope, "20130524/us-east-1/s3/aws4_request");
 
         // AWS 官方端点按区域推导。
-        assert_eq!(
-            aws_endpoint_for_region("us-east-1"),
-            "https://s3.us-east-1.amazonaws.com"
-        );
+        assert_eq!(aws_endpoint_for_region("us-east-1"), "https://s3.us-east-1.amazonaws.com");
 
         assert_send_sync::<S3Client>();
         assert_send_sync::<S3Config>();
@@ -457,10 +403,7 @@ mod s3 {
             .connect_timeout(Some(Duration::from_millis(HARD_MAX_CONNECT_TIMEOUT_MS + 1)))
             .build()
             .is_err());
-        assert!(builder()
-            .max_in_flight(HARD_MAX_IN_FLIGHT + 1)
-            .build()
-            .is_err());
+        assert!(builder().max_in_flight(HARD_MAX_IN_FLIGHT + 1).build().is_err());
         assert!(builder().max_retries(HARD_MAX_RETRIES + 1).build().is_err());
         // 恰好等于上界合法。
         builder()
@@ -474,9 +417,7 @@ mod s3 {
         retry.validate().expect("默认重试配置合法");
         assert!(retry.max_attempts >= 1 && retry.max_attempts <= MAX_RETRY_ATTEMPTS);
         assert!(backoff_delay(&retry, 1) > Duration::ZERO);
-        assert!(objectx::s3::RetryConfig::new(MAX_RETRY_ATTEMPTS + 1, 10)
-            .validate()
-            .is_err());
+        assert!(objectx::s3::RetryConfig::new(MAX_RETRY_ATTEMPTS + 1, 10).validate().is_err());
 
         // 预签名有效期收敛到 1..=7 天。
         let key = ObjectKey::new("k").expect("合法键");
@@ -523,17 +464,13 @@ mod s3 {
         let debug = format!("{config:?}");
         assert!(!debug.contains(AK_SECRET), "{debug}");
         assert!(!debug.contains("session-token-value"), "{debug}");
-        assert!(
-            debug.contains("***"),
-            "secret 与 token 固定渲染为 ***：{debug}"
-        );
+        assert!(debug.contains("***"), "secret 与 token 固定渲染为 ***：{debug}");
 
         // 预签名 URL 携带签名但不携带 secret。
         let key = ObjectKey::new("k").expect("合法键");
-        for url in [
-            presign_get(&config, &key, 60).unwrap(),
-            presign_put(&config, &key, 60).unwrap(),
-        ] {
+        for url in
+            [presign_get(&config, &key, 60).unwrap(), presign_put(&config, &key, 60).unwrap()]
+        {
             assert!(url.contains("X-Amz-Signature="), "{url}");
             assert!(!url.contains(AK_SECRET), "{url}");
         }
@@ -580,10 +517,7 @@ mod s3 {
             "cargo package --no-verify",
             "cargo bench --bench hot_path_s3 -- --quick",
         ] {
-            assert!(
-                standard.contains(command),
-                "验收命令 {command:?} 必须登记在 docs/标准.md"
-            );
+            assert!(standard.contains(command), "验收命令 {command:?} 必须登记在 docs/标准.md");
         }
         for coverage in [
             "SigV4 官方已知向量",
@@ -608,10 +542,7 @@ mod s3 {
             "tests/live_minio.rs",
             "benches/hot_path_s3.rs",
         ] {
-            assert!(
-                standard.contains(coverage),
-                "覆盖清单 {coverage:?} 必须登记在 docs/标准.md"
-            );
+            assert!(standard.contains(coverage), "覆盖清单 {coverage:?} 必须登记在 docs/标准.md");
         }
         for file in [
             "tests/tdd_contracts.rs",
@@ -636,11 +567,9 @@ mod s3 {
     #[test]
     fn assert_quality_gates() {
         let lib = std::fs::read_to_string(format!("{MANIFEST}/src/lib.rs")).expect("src/lib.rs");
-        for attribute in [
-            "#![forbid(unsafe_code)]",
-            "#![deny(missing_docs)]",
-            "#![deny(unreachable_pub)]",
-        ] {
+        for attribute in
+            ["#![forbid(unsafe_code)]", "#![deny(missing_docs)]", "#![deny(unreachable_pub)]"]
+        {
             assert!(lib.contains(attribute), "crate 级属性不得移除：{attribute}");
         }
         assert!(

@@ -19,9 +19,7 @@ impl OssClient {
     ///
     /// 当对象大小超限、key 非法、超时或网络/服务端异常时返回 [`OssError`]。
     pub async fn put_object(&self, key: &str, data: Bytes) -> OssResult<()> {
-        self.put_object_with(key, data, &UploadOptions::default())
-            .await
-            .map(|_| ())
+        self.put_object_with(key, data, &UploadOptions::default()).await.map(|_| ())
     }
 
     /// 上传对象（含重试），应用 [`UploadOptions`] 并返回 `ETag` 与版本回执。
@@ -44,18 +42,13 @@ impl OssClient {
         let options = options.clone();
         let this = self.clone();
         let retry = self.inner.retry;
-        with_retry_deadline(
-            &retry,
-            "put_object",
-            self.inner.config.operation_deadline,
-            move || {
-                let this = this.clone();
-                let key = key.clone();
-                let data = data.clone();
-                let options = options.clone();
-                async move { this.put_object_once(&key, data, &options).await }
-            },
-        )
+        with_retry_deadline(&retry, "put_object", self.inner.config.operation_deadline, move || {
+            let this = this.clone();
+            let key = key.clone();
+            let data = data.clone();
+            let options = options.clone();
+            async move { this.put_object_once(&key, data, &options).await }
+        })
         .await
     }
 
@@ -68,10 +61,7 @@ impl OssClient {
         let _permit = self.acquire().await?;
         let key = normalize_key(key)?;
         let config = &self.inner.config;
-        let content_type = options
-            .content_type
-            .as_deref()
-            .unwrap_or("application/octet-stream");
+        let content_type = options.content_type.as_deref().unwrap_or("application/octet-stream");
         let resource = canonicalized_resource(&config.bucket, &key);
         let headers = signed_headers_with(
             &config.access_key_id,
@@ -98,14 +88,8 @@ impl OssClient {
 
         let status = response.status();
         let output = put_output_from_headers(response.headers());
-        map_status(
-            "PUT",
-            key.as_str(),
-            status,
-            response,
-            self.inner.config.max_error_body_bytes,
-        )
-        .await?;
+        map_status("PUT", key.as_str(), status, response, self.inner.config.max_error_body_bytes)
+            .await?;
         Ok(output)
     }
 
@@ -118,16 +102,11 @@ impl OssClient {
         let key = key.to_string();
         let this = self.clone();
         let retry = self.inner.retry;
-        with_retry_deadline(
-            &retry,
-            "get_object",
-            self.inner.config.operation_deadline,
-            move || {
-                let this = this.clone();
-                let key = key.clone();
-                async move { this.get_object_once(&key).await }
-            },
-        )
+        with_retry_deadline(&retry, "get_object", self.inner.config.operation_deadline, move || {
+            let this = this.clone();
+            let key = key.clone();
+            async move { this.get_object_once(&key).await }
+        })
         .await
     }
 
@@ -167,12 +146,7 @@ impl OssClient {
                 "GET error body",
             )
             .await?;
-            return Err(status_error(
-                "GET",
-                &key,
-                status,
-                &String::from_utf8_lossy(&body),
-            ));
+            return Err(status_error("GET", &key, status, &String::from_utf8_lossy(&body)));
         }
         let limit = self.read_limit();
         read_limited_body(response, limit, "GET object body").await
@@ -232,18 +206,10 @@ impl OssClient {
         if status == StatusCode::NOT_FOUND {
             return Err(OssError::Backend(format!("oss HEAD not found key={key}")));
         }
-        let body = read_limited_body(
-            response,
-            self.inner.config.max_error_body_bytes,
-            "HEAD error body",
-        )
-        .await?;
-        Err(status_error(
-            "HEAD",
-            &key,
-            status,
-            &String::from_utf8_lossy(&body),
-        ))
+        let body =
+            read_limited_body(response, self.inner.config.max_error_body_bytes, "HEAD error body")
+                .await?;
+        Err(status_error("HEAD", &key, status, &String::from_utf8_lossy(&body)))
     }
 
     /// 删除对象（幂等：不存在亦视为成功；含重试）。
@@ -307,12 +273,7 @@ impl OssClient {
             "DELETE error body",
         )
         .await?;
-        Err(status_error(
-            "DELETE",
-            &key,
-            status,
-            &String::from_utf8_lossy(&body),
-        ))
+        Err(status_error("DELETE", &key, status, &String::from_utf8_lossy(&body)))
     }
 
     /// 列出对象（ListObjects V2，含 continuation-token 翻页；含重试）。
@@ -412,12 +373,7 @@ impl OssClient {
                 "LIST error body",
             )
             .await?;
-            return Err(status_error(
-                "LIST",
-                "/",
-                status,
-                &String::from_utf8_lossy(&body),
-            ));
+            return Err(status_error("LIST", "/", status, &String::from_utf8_lossy(&body)));
         }
         let bytes = read_limited_body(response, self.read_limit(), "LIST body").await?;
         parse_list_result(&bytes)
@@ -425,9 +381,6 @@ impl OssClient {
 
     /// 内存读取上限：对象上限与缓冲上限的较小值。
     pub(super) fn read_limit(&self) -> usize {
-        self.inner
-            .config
-            .max_object_bytes
-            .min(self.inner.config.max_buffer_bytes)
+        self.inner.config.max_object_bytes.min(self.inner.config.max_buffer_bytes)
     }
 }

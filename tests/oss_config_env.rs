@@ -91,10 +91,7 @@ fn default_config_is_unvalidated_and_region_defaults() {
     assert_eq!(config.region, "ap-northeast-1");
     assert_eq!(config.max_in_flight, 64);
     assert!(config.validate().is_err(), "默认配置缺必填项");
-    assert_eq!(
-        base_builder().build().expect("build").region,
-        "ap-northeast-1"
-    );
+    assert_eq!(base_builder().build().expect("build").region, "ap-northeast-1");
 }
 
 #[test]
@@ -110,22 +107,13 @@ fn validation_rejects_bad_inputs() {
     assert!(matches!(error, OssError::Config(_)));
 
     // 远程明文 HTTP
-    let error = base_builder()
-        .endpoint("http://oss.example.com")
-        .build()
-        .expect_err("remote http");
+    let error = base_builder().endpoint("http://oss.example.com").build().expect_err("remote http");
     assert!(error.to_string().contains("HTTPS"));
 
     // loopback HTTP 允许（本地开发）
-    let loopback = base_builder()
-        .endpoint("http://localhost:9000")
-        .build()
-        .expect("loopback http");
+    let loopback = base_builder().endpoint("http://localhost:9000").build().expect("loopback http");
     assert_eq!(loopback.endpoint, "http://localhost:9000");
-    base_builder()
-        .endpoint("http://127.0.0.1:9000")
-        .build()
-        .expect("loopback ip");
+    base_builder().endpoint("http://127.0.0.1:9000").build().expect("loopback ip");
 
     // endpoint 带 userinfo / path / query
     for endpoint in [
@@ -133,10 +121,7 @@ fn validation_rejects_bad_inputs() {
         "https://oss.example.com/path",
         "https://oss.example.com/?x=1",
     ] {
-        let error = base_builder()
-            .endpoint(endpoint)
-            .build()
-            .expect_err("endpoint extras");
+        let error = base_builder().endpoint(endpoint).build().expect_err("endpoint extras");
         assert!(error.to_string().contains("endpoint"), "{endpoint}");
     }
 
@@ -155,10 +140,8 @@ fn validation_rejects_bad_inputs() {
     assert!(error.to_string().contains("operation_deadline"));
 
     // 零超时
-    let error = base_builder()
-        .acquire_timeout(Duration::ZERO)
-        .build()
-        .expect_err("zero acquire timeout");
+    let error =
+        base_builder().acquire_timeout(Duration::ZERO).build().expect_err("zero acquire timeout");
     assert!(error.to_string().contains("timeout"));
 
     // 空凭据
@@ -175,10 +158,7 @@ fn validation_rejects_bad_inputs() {
 
 #[test]
 fn hard_upper_bounds_fail_closed() {
-    let error = base_builder()
-        .max_in_flight(0)
-        .build()
-        .expect_err("zero in-flight");
+    let error = base_builder().max_in_flight(0).build().expect_err("zero in-flight");
     assert!(error.to_string().contains("max_in_flight"));
 
     let error = base_builder()
@@ -245,10 +225,7 @@ fn from_env_loads_every_supported_variable() {
 
     // region 未设置时回落到默认值
     std::env::remove_var(ENV_REGION);
-    assert_eq!(
-        OssConfig::from_env().expect("from_env").region,
-        "ap-northeast-1"
-    );
+    assert_eq!(OssConfig::from_env().expect("from_env").region, "ap-northeast-1");
 
     clear_env();
 }
@@ -375,9 +352,6 @@ fn config_and_credentials_redact_secrets() {
     let debug = format!("{config:?}");
     assert!(debug.contains("<redacted>"));
     assert!(!debug.contains("super-secret-value"), "secret 绝不能泄露");
-    assert!(
-        !debug.contains("LTAI5tVeryLongAccessKeyId"),
-        "access key id 必须脱敏"
-    );
+    assert!(!debug.contains("LTAI5tVeryLongAccessKeyId"), "access key id 必须脱敏");
     assert!(!debug.contains("sts-token-value"), "STS token 绝不能泄露");
 }

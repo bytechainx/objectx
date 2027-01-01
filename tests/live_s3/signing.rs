@@ -30,11 +30,7 @@ fn mangle_signature(signed_url: &str) -> url::Url {
     let original = url.query().expect("预签名 URL 必须含查询参数");
     let marker = "X-Amz-Signature=";
     let start = original.find(marker).expect("预签名 URL 必须含签名") + marker.len();
-    let replacement = if original.as_bytes()[start] == b'0' {
-        "1"
-    } else {
-        "0"
-    };
+    let replacement = if original.as_bytes()[start] == b'0' { "1" } else { "0" };
     let mut query = original.to_owned();
     query.replace_range(start..=start, replacement);
     url.set_query(Some(&query));
@@ -48,9 +44,7 @@ fn mangle_signature(signed_url: &str) -> url::Url {
 #[ignore = "需要真实 AWS S3 与 FOUNDATIONX_OBJECTX_S3_* 环境变量"]
 async fn live_presign_get_put_roundtrip() {
     let config = env_config();
-    let client = S3Client::connect(config.clone())
-        .await
-        .expect("connect 必须成功");
+    let client = S3Client::connect(config.clone()).await.expect("connect 必须成功");
     let dir = unique_dir("presign");
     let key_str = format!("{dir}presigned.txt");
     let key = ObjectKey::new(&key_str).expect("合法键");
@@ -67,11 +61,7 @@ async fn live_presign_get_put_roundtrip() {
         .await
         .map_err(reqwest::Error::without_url)
         .expect("预签名 PUT 必须发出");
-    assert_eq!(
-        put_response.status(),
-        reqwest::StatusCode::OK,
-        "预签名 PUT 必须被接受"
-    );
+    assert_eq!(put_response.status(), reqwest::StatusCode::OK, "预签名 PUT 必须被接受");
 
     // 经签名客户端回读校验：内容逐字节一致。
     let stored = client.get_object_bytes(&key).await.expect("回读必须成功");
@@ -102,17 +92,9 @@ async fn live_presign_get_put_roundtrip() {
 
     // 篡改签名：服务端必须拒绝（403）。
     let mangled = mangle_signature(&get_url);
-    let rejected = http
-        .get(mangled)
-        .send()
-        .await
-        .map_err(reqwest::Error::without_url)
-        .expect("请求必须发出");
-    assert_eq!(
-        rejected.status(),
-        reqwest::StatusCode::FORBIDDEN,
-        "篡改签名不得被接受"
-    );
+    let rejected =
+        http.get(mangled).send().await.map_err(reqwest::Error::without_url).expect("请求必须发出");
+    assert_eq!(rejected.status(), reqwest::StatusCode::FORBIDDEN, "篡改签名不得被接受");
 
     // 过期签名：签名时刻 10 分钟前、有效期 60 秒 → 服务端必须拒绝（403）。
     let stale: DateTime<Utc> = Utc::now() - chrono::Duration::minutes(10);
@@ -124,11 +106,7 @@ async fn live_presign_get_put_roundtrip() {
         .await
         .map_err(reqwest::Error::without_url)
         .expect("请求必须发出");
-    assert_eq!(
-        expired.status(),
-        reqwest::StatusCode::FORBIDDEN,
-        "过期预签名不得被接受"
-    );
+    assert_eq!(expired.status(), reqwest::StatusCode::FORBIDDEN, "过期预签名不得被接受");
 
     // 常量顺带断言。
     assert_eq!(PRESIGN_SIGNED_HEADERS, "host");
@@ -143,18 +121,12 @@ async fn live_presign_get_put_roundtrip() {
 #[ignore = "需要真实 AWS S3 与 FOUNDATIONX_OBJECTX_S3_* 环境变量"]
 async fn live_sign_request_manual_roundtrip() {
     let config = env_config();
-    let client = S3Client::connect(config.clone())
-        .await
-        .expect("connect 必须成功");
+    let client = S3Client::connect(config.clone()).await.expect("connect 必须成功");
     let dir = unique_dir("sign");
     let key_str = format!("{dir}manual-sign.txt");
     let key = ObjectKey::new(&key_str).expect("合法键");
     client
-        .put_object(
-            &key,
-            Bytes::from_static(b"manual-sigv4-body"),
-            &UploadOptions::default(),
-        )
+        .put_object(&key, Bytes::from_static(b"manual-sigv4-body"), &UploadOptions::default())
         .await
         .expect("预置对象必须成功");
 
@@ -183,33 +155,21 @@ async fn live_sign_request_manual_roundtrip() {
         secret_access_key: &config.access_key_secret,
     };
     let signature = sign_request(&request);
-    assert!(signature
-        .authorization
-        .starts_with("AWS4-HMAC-SHA256 Credential="));
+    assert!(signature.authorization.starts_with("AWS4-HMAC-SHA256 Credential="));
     assert!(signature.signed_headers.contains("host"));
-    assert!(signature
-        .signed_headers
-        .contains("x-amz-content-sha256;x-amz-date"));
+    assert!(signature.signed_headers.contains("x-amz-content-sha256;x-amz-date"));
     assert!(signature.string_to_sign.starts_with("AWS4-HMAC-SHA256\n"));
     assert_eq!(signature.signature.len(), 64);
 
     let http = http_client(&config);
-    let mut request = http
-        .get(object_url.as_str())
-        .header("authorization", &signature.authorization);
+    let mut request =
+        http.get(object_url.as_str()).header("authorization", &signature.authorization);
     for (name, value) in headers {
         request = request.header(name, value);
     }
-    let response = request
-        .send()
-        .await
-        .map_err(reqwest::Error::without_url)
-        .expect("手工签名请求必须发出");
-    assert_eq!(
-        response.status(),
-        reqwest::StatusCode::OK,
-        "真实 AWS 必须接受手工签名"
-    );
+    let response =
+        request.send().await.map_err(reqwest::Error::without_url).expect("手工签名请求必须发出");
+    assert_eq!(response.status(), reqwest::StatusCode::OK, "真实 AWS 必须接受手工签名");
     let body = response.bytes().await.expect("响应体必须可读");
     assert_eq!(&body[..], b"manual-sigv4-body");
 

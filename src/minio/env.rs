@@ -44,10 +44,7 @@ pub const ENV_USER_AGENT: &str = "FOUNDATIONX_OBJECTX_MINIO_USER_AGENT";
 pub const ENV_TLS_CA_FILE: &str = "FOUNDATIONX_OBJECTX_MINIO_TLS_CA_FILE";
 
 fn env_non_empty(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
+    std::env::var(name).ok().map(|value| value.trim().to_owned()).filter(|value| !value.is_empty())
 }
 
 fn env_parsed<T>(name: &str) -> S3Result<Option<T>>
@@ -57,10 +54,7 @@ where
     let Some(value) = env_non_empty(name) else {
         return Ok(None);
     };
-    value
-        .parse::<T>()
-        .map(Some)
-        .map_err(|_| S3Error::Config(format!("环境变量 {name} 取值非法")))
+    value.parse::<T>().map(Some).map_err(|_| S3Error::Config(format!("环境变量 {name} 取值非法")))
 }
 
 fn env_bool(name: &str) -> S3Result<Option<bool>> {

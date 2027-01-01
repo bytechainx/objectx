@@ -38,10 +38,7 @@ fn from_toml_applies_minio_defaults_and_rejects_secrets() {
     let parsed =
         MinioConfig::from_toml("bucket = \"demo-bucket\"\naccess_key_id = \"minioadmin\"\n")
             .expect("合法 TOML 应通过");
-    assert_eq!(
-        parsed.s3_config().endpoint.as_deref(),
-        Some(DEFAULT_ENDPOINT)
-    );
+    assert_eq!(parsed.s3_config().endpoint.as_deref(), Some(DEFAULT_ENDPOINT));
     assert_eq!(parsed.s3_config().region, DEFAULT_REGION);
     assert!(parsed.s3_config().force_path_style);
     assert!(parsed.s3_config().user_agent.starts_with("objectx-minio/"));
@@ -51,10 +48,7 @@ fn from_toml_applies_minio_defaults_and_rejects_secrets() {
         "bucket = \"b\"\naccess_key_id = \"id\"\naccess_key_secret = \"sec\"\n",
         "bucket = \"b\"\naccess_key_id = \"id\"\nsession_token = \"tok\"\n",
     ] {
-        assert!(matches!(
-            MinioConfig::from_toml(bad),
-            Err(S3Error::Config(_))
-        ));
+        assert!(matches!(MinioConfig::from_toml(bad), Err(S3Error::Config(_))));
     }
 }
 
@@ -67,10 +61,7 @@ fn minio_tls_ca_file_builder_and_client_loading() {
         .tls_ca_file("/tmp/minio-ca.pem")
         .build()
         .expect("config");
-    assert_eq!(
-        cfg.s3_config().tls_ca_file.as_deref(),
-        Some("/tmp/minio-ca.pem")
-    );
+    assert_eq!(cfg.s3_config().tls_ca_file.as_deref(), Some("/tmp/minio-ca.pem"));
     // 缺失 PEM 文件时建连构造 fail-closed
     assert!(matches!(MinioClient::new(cfg), Err(S3Error::Config(_))));
 }

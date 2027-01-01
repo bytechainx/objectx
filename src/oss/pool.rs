@@ -95,10 +95,7 @@ impl std::fmt::Debug for OssPool {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("OssPool")
             .field("config", &self.inner.config)
-            .field(
-                "credential_provider",
-                &self.inner.credential_provider.provider_name(),
-            )
+            .field("credential_provider", &self.inner.credential_provider.provider_name())
             .field("stats", &self.stats())
             .finish()
     }
@@ -187,9 +184,7 @@ mod tests {
     #[tokio::test]
     async fn http_pool_does_not_follow_redirects() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("本机监听");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("本机监听");
         let address = listener.local_addr().expect("本机地址");
         let server = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.expect("接受连接");
@@ -239,9 +234,7 @@ mod tests {
     #[test]
     fn virtual_host_and_object_url_are_shared() {
         assert_eq!(
-            virtual_host_base("https://oss.example.com", "b")
-                .expect("base")
-                .host_str(),
+            virtual_host_base("https://oss.example.com", "b").expect("base").host_str(),
             Some("b.oss.example.com")
         );
         let base = virtual_host_base("https://oss.example.com", "b").expect("base");
@@ -267,19 +260,12 @@ mod tests {
         pool.close();
         pool.close();
         assert!(pool.stats().closed);
-        let error = pool
-            .put_object("k", Bytes::from_static(b"v"))
-            .await
-            .expect_err("closed pool");
+        let error = pool.put_object("k", Bytes::from_static(b"v")).await.expect_err("closed pool");
         assert!(matches!(error, OssError::Unsupported(_)));
         assert!(pool.get_object("k").await.is_err());
         assert!(pool.delete_object("k").await.is_err());
         assert!(pool.head("k").await.is_err());
-        assert_eq!(
-            pool.stats().cancelled,
-            4,
-            "acquire 在池关闭时计入 cancelled"
-        );
+        assert_eq!(pool.stats().cancelled, 4, "acquire 在池关闭时计入 cancelled");
         assert_eq!(pool.stats().puts_err, 1);
     }
 
@@ -288,12 +274,8 @@ mod tests {
         let pool = test_pool();
         assert!(normalize_key("").is_err());
         assert!(normalize_key("../escape").is_err());
-        assert!(pool
-            .validate_size(pool.config().max_object_bytes + 1)
-            .is_err());
-        assert!(pool
-            .validate_size(pool.config().max_buffer_bytes + 1)
-            .is_err());
+        assert!(pool.validate_size(pool.config().max_object_bytes + 1).is_err());
+        assert!(pool.validate_size(pool.config().max_buffer_bytes + 1).is_err());
         assert!(pool.validate_size(1).is_ok());
     }
 
@@ -314,10 +296,7 @@ mod tests {
             .expect_err("metadata 必须 fail-closed");
         assert!(matches!(error, OssError::Unsupported(_)));
 
-        let options = UploadOptions {
-            part_size: 1,
-            ..UploadOptions::default()
-        };
+        let options = UploadOptions { part_size: 1, ..UploadOptions::default() };
         let error = pool
             .put_stream(
                 "k",
@@ -360,9 +339,7 @@ mod tests {
         let pool = OssPool::new_with_retry(
             test_config(),
             default_retry_config(),
-            Some(Arc::new(CountingProvider {
-                calls: Arc::clone(&calls),
-            })),
+            Some(Arc::new(CountingProvider { calls: Arc::clone(&calls) })),
         )
         .expect("pool");
         assert_eq!(pool.provider_name(), "counting");
@@ -384,10 +361,7 @@ mod tests {
             .expect("config");
         let pool = OssPool::new(config).expect("pool");
         let permit = pool.acquire().await.expect("first permit");
-        let error = pool
-            .acquire()
-            .await
-            .expect_err("second permit must time out");
+        let error = pool.acquire().await.expect_err("second permit must time out");
         assert!(matches!(error, OssError::Timeout(_)));
         assert_eq!(pool.stats().timeouts, 1);
         assert_eq!(pool.stats().in_flight, 1);
@@ -408,10 +382,7 @@ mod tests {
             .build()
             .expect("config");
         let pool = OssPool::new(config).expect("pool");
-        let health = pool
-            .health(Duration::from_millis(500))
-            .await
-            .expect("结构化结果");
+        let health = pool.health(Duration::from_millis(500)).await.expect("结构化结果");
         assert!(!health.ready);
         assert!(!health.bucket_accessible);
         assert_ne!(health.detail, "");

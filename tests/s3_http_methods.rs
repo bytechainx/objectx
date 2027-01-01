@@ -43,11 +43,7 @@ fn serve_recording(
             let read = stream.read(&mut buffer).unwrap_or(0);
             // 请求行形如 `PUT /examplebucket/probe.bin HTTP/1.1`。
             let head = String::from_utf8_lossy(&buffer[..read]);
-            let method = head
-                .split_whitespace()
-                .next()
-                .expect("请求行必须存在首词")
-                .to_owned();
+            let method = head.split_whitespace().next().expect("请求行必须存在首词").to_owned();
             methods_server.lock().expect("方法表锁").push(method);
 
             let response = format!(
@@ -96,43 +92,19 @@ async fn every_operation_uses_its_expected_http_method() {
     let client = S3Client::new(config(&endpoint)).expect("客户端构造必须成功");
 
     client.ping().await.expect("ping 必须成功");
+    client.create_bucket().await.expect("create_bucket 必须成功");
+    assert!(client.ensure_bucket().await.expect("ensure_bucket 必须成功"));
     client
-        .create_bucket()
-        .await
-        .expect("create_bucket 必须成功");
-    assert!(client
-        .ensure_bucket()
-        .await
-        .expect("ensure_bucket 必须成功"));
-    client
-        .put_object(
-            &key(),
-            bytes::Bytes::from_static(b"x"),
-            &UploadOptions::default(),
-        )
+        .put_object(&key(), bytes::Bytes::from_static(b"x"), &UploadOptions::default())
         .await
         .expect("put_object 必须成功");
-    let (_meta, stream) = client
-        .get_object(&key(), &DownloadOptions::default())
-        .await
-        .expect("get_object 必须成功");
+    let (_meta, stream) =
+        client.get_object(&key(), &DownloadOptions::default()).await.expect("get_object 必须成功");
     drop(stream);
-    client
-        .get_object_bytes(&key())
-        .await
-        .expect("get_object_bytes 必须成功");
-    client
-        .head_object(&key())
-        .await
-        .expect("head_object 必须成功");
-    client
-        .delete_object(&key())
-        .await
-        .expect("delete_object 必须成功");
-    client
-        .list_objects_v2(None, None, None)
-        .await
-        .expect("list_objects_v2 必须成功");
+    client.get_object_bytes(&key()).await.expect("get_object_bytes 必须成功");
+    client.head_object(&key()).await.expect("head_object 必须成功");
+    client.delete_object(&key()).await.expect("delete_object 必须成功");
+    client.list_objects_v2(None, None, None).await.expect("list_objects_v2 必须成功");
 
     let recorded = methods.lock().expect("方法表锁").clone();
     assert_eq!(

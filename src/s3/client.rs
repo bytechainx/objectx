@@ -114,13 +114,10 @@ impl RequestSpec {
     fn with_version_id(mut self, version_id: Option<&str>) -> S3Result<Self> {
         if let Some(version_id) = version_id {
             if !valid_version_id(version_id) {
-                return Err(S3Error::Config(
-                    "version_id 不能为空或包含空白、控制字符".to_owned(),
-                ));
+                return Err(S3Error::Config("version_id 不能为空或包含空白、控制字符".to_owned()));
             }
             // 查询参数保留原值，由 SigV4 查询串编码器统一处理签名与 URL。
-            self.query
-                .push(("versionId".to_owned(), version_id.to_owned()));
+            self.query.push(("versionId".to_owned(), version_id.to_owned()));
         }
         Ok(self)
     }
@@ -227,9 +224,7 @@ fn build_http_client(config: &S3Config) -> S3Result<reqwest::Client> {
         let cert = load_ca_certificate(ca_file)?;
         builder = builder.add_root_certificate(cert);
     }
-    builder
-        .build()
-        .map_err(|error| S3Error::Config(format!("HTTP 客户端构建失败: {error}")))
+    builder.build().map_err(|error| S3Error::Config(format!("HTTP 客户端构建失败: {error}")))
 }
 
 /// 从 PEM 文件加载并校验自定义 CA 根证书（不可读或非有效 PEM 一律 fail-closed）。
@@ -242,9 +237,7 @@ fn load_ca_certificate(path: &str) -> S3Result<reqwest::Certificate> {
     let certs = reqwest::Certificate::from_pem_bundle(&pem)
         .map_err(|error| S3Error::Config(format!("tls_ca_file PEM 解析失败: {error}")))?;
     if certs.is_empty() {
-        return Err(S3Error::Config(
-            "tls_ca_file 未包含有效 PEM 证书".to_owned(),
-        ));
+        return Err(S3Error::Config("tls_ca_file 未包含有效 PEM 证书".to_owned()));
     }
     reqwest::Certificate::from_pem(&pem)
         .map_err(|error| S3Error::Config(format!("tls_ca_file PEM 加载失败: {error}")))
@@ -264,10 +257,7 @@ fn create_bucket_spec(config: &S3Config) -> (RequestSpec, Option<Bytes>) {
         Some(body) => {
             let body_bytes = Bytes::from(body.into_bytes());
             let spec = RequestSpec::new(Method::PUT, config, None)
-                .with_headers(vec![(
-                    "content-type".to_owned(),
-                    "application/xml".to_owned(),
-                )])
+                .with_headers(vec![("content-type".to_owned(), "application/xml".to_owned())])
                 .with_payload_hash(sign::sha256_hex(&body_bytes));
             (spec, Some(body_bytes))
         }
@@ -340,10 +330,7 @@ fn etag_header_value(headers: &HeaderMap) -> Option<String> {
 
 /// 版本 ID 是不透明值，校验时保留原样。
 fn valid_version_id(value: &str) -> bool {
-    !value.is_empty()
-        && !value
-            .chars()
-            .any(|ch| ch.is_whitespace() || ch.is_control())
+    !value.is_empty() && !value.chars().any(|ch| ch.is_whitespace() || ch.is_control())
 }
 
 /// 只接受单个有效的版本响应头，防止把歧义值用作固定版本查询。
@@ -397,17 +384,10 @@ fn map_transport_error(error: &reqwest::Error) -> S3Error {
 fn map_http_error(status: StatusCode, body: &[u8]) -> S3Error {
     let text = String::from_utf8_lossy(body);
     let (code, message) = match xml::parse_error_code_message(&text) {
-        Some((code, message)) => (
-            Some(code),
-            truncate_chars(&message, MAX_ERROR_MESSAGE_CHARS),
-        ),
+        Some((code, message)) => (Some(code), truncate_chars(&message, MAX_ERROR_MESSAGE_CHARS)),
         None => (None, format!("S3 请求失败（HTTP {}）", status.as_u16())),
     };
-    S3Error::Backend {
-        status: status.as_u16(),
-        code,
-        message,
-    }
+    S3Error::Backend { status: status.as_u16(), code, message }
 }
 
 /// 有界读取响应体前缀（最多 [`MAX_ERROR_BODY_BYTES`]）。
@@ -460,10 +440,7 @@ mod tests {
         let mut headers = HeaderMap::new();
         assert_eq!(version_id_header_value(&headers), None);
         for value in ["v+/=%", "版本", "null"] {
-            headers.insert(
-                "x-amz-version-id",
-                HeaderValue::from_bytes(value.as_bytes()).unwrap(),
-            );
+            headers.insert("x-amz-version-id", HeaderValue::from_bytes(value.as_bytes()).unwrap());
             assert_eq!(version_id_header_value(&headers).as_deref(), Some(value));
         }
         headers.append("x-amz-version-id", HeaderValue::from_static("duplicate"));
@@ -550,10 +527,7 @@ mod tests {
             "{authorization}"
         );
         assert_eq!(
-            request
-                .headers()
-                .get("x-amz-content-sha256")
-                .and_then(|value| value.to_str().ok()),
+            request.headers().get("x-amz-content-sha256").and_then(|value| value.to_str().ok()),
             Some(sign::sha256_hex(b"hello").as_str())
         );
         assert!(request.headers().get("x-amz-security-token").is_none());
@@ -575,27 +549,19 @@ mod tests {
             "{authorization}"
         );
         assert_eq!(
-            request
-                .headers()
-                .get("x-amz-content-sha256")
-                .and_then(|value| value.to_str().ok()),
+            request.headers().get("x-amz-content-sha256").and_then(|value| value.to_str().ok()),
             Some(sign::EMPTY_PAYLOAD_SHA256)
         );
     }
 
     #[test]
     fn session_token_is_sent_and_signed() {
-        let config = S3Config {
-            session_token: Some("token-value".to_owned()),
-            ..config("examplebucket")
-        };
+        let config =
+            S3Config { session_token: Some("token-value".to_owned()), ..config("examplebucket") };
         let spec = RequestSpec::new(Method::GET, &config, None);
         let request = build(&spec, &config, None);
         assert_eq!(
-            request
-                .headers()
-                .get("x-amz-security-token")
-                .and_then(|value| value.to_str().ok()),
+            request.headers().get("x-amz-security-token").and_then(|value| value.to_str().ok()),
             Some("token-value")
         );
         assert!(
@@ -613,10 +579,7 @@ mod tests {
             ("prefix".to_owned(), "a b/".to_owned()),
         ]);
         let request = build(&spec, &config, None);
-        assert_eq!(
-            request.url().query(),
-            Some("encoding-type=url&list-type=2&prefix=a%20b%2F")
-        );
+        assert_eq!(request.url().query(), Some("encoding-type=url&list-type=2&prefix=a%20b%2F"));
     }
 
     #[test]
@@ -662,11 +625,7 @@ mod tests {
             b"<Error><Code>SlowDown</Code><Message>Please reduce your request rate.</Message></Error>",
         );
         match &error {
-            S3Error::Backend {
-                status,
-                code,
-                message,
-            } => {
+            S3Error::Backend { status, code, message } => {
                 assert_eq!(*status, 503);
                 assert_eq!(code.as_deref(), Some("SlowDown"));
                 assert!(message.starts_with("Please reduce"), "{message}");
@@ -682,14 +641,7 @@ mod tests {
         assert!(!permanent.is_retryable());
 
         let plain = map_http_error(StatusCode::NOT_FOUND, b"not xml");
-        assert!(matches!(
-            plain,
-            S3Error::Backend {
-                status: 404,
-                code: None,
-                ..
-            }
-        ));
+        assert!(matches!(plain, S3Error::Backend { status: 404, code: None, .. }));
 
         let long = format!(
             "<Error><Code>X</Code><Message>{}</Message></Error>",
@@ -709,24 +661,16 @@ mod tests {
         headers.insert("content-length", HeaderValue::from_static("42"));
         headers.insert("etag", HeaderValue::from_static("\"abc\""));
         headers.insert("content-type", HeaderValue::from_static("text/plain"));
-        headers.insert(
-            "last-modified",
-            HeaderValue::from_static("Wed, 21 Oct 2015 07:28:00 GMT"),
-        );
+        headers.insert("last-modified", HeaderValue::from_static("Wed, 21 Oct 2015 07:28:00 GMT"));
         let key = ObjectKey::new("k").expect("合法键");
         let meta = object_meta_from_headers(&key, &headers);
         assert_eq!(meta.key, "k");
         assert_eq!(meta.size, 42);
         assert_eq!(meta.etag.as_deref(), Some("abc"), "ETag 引号必须被去掉");
         assert_eq!(meta.content_type.as_deref(), Some("text/plain"));
-        assert_eq!(
-            meta.last_modified.as_deref(),
-            Some("Wed, 21 Oct 2015 07:28:00 GMT")
-        );
+        assert_eq!(meta.last_modified.as_deref(), Some("Wed, 21 Oct 2015 07:28:00 GMT"));
 
-        assert!(object_meta_from_headers(&key, &HeaderMap::new())
-            .etag
-            .is_none());
+        assert!(object_meta_from_headers(&key, &HeaderMap::new()).etag.is_none());
     }
 
     #[test]
@@ -734,18 +678,9 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert("content-length", HeaderValue::from_static("128"));
         headers.insert("etag", HeaderValue::from_static("\"etag-quoted\""));
-        headers.insert(
-            "x-amz-meta-sha256",
-            HeaderValue::from_static("0123456789abcdef"),
-        );
-        headers.insert(
-            "x-amz-meta-artifact_kind",
-            HeaderValue::from_static("daily_bar"),
-        );
-        headers.insert(
-            "x-amz-meta-provider_symbol",
-            HeaderValue::from_static("\"^GSPC\""),
-        );
+        headers.insert("x-amz-meta-sha256", HeaderValue::from_static("0123456789abcdef"));
+        headers.insert("x-amz-meta-artifact_kind", HeaderValue::from_static("daily_bar"));
+        headers.insert("x-amz-meta-provider_symbol", HeaderValue::from_static("\"^GSPC\""));
         headers.insert("x-amz-meta-fx_pair", HeaderValue::from_static("EURUSD=X"));
         headers.append("x-amz-meta-tags", HeaderValue::from_static("  alpha "));
         headers.append("x-amz-meta-tags", HeaderValue::from_static(" \"beta\" "));
@@ -782,15 +717,9 @@ mod tests {
         assert_eq!(us_spec.payload_hash, sign::EMPTY_PAYLOAD_SHA256);
         let us_req = build(&us_spec, &us_east, us_body);
         assert_eq!(us_req.method(), Method::PUT);
+        assert_eq!(us_req.url().as_str(), "https://minio.example.com:9000/examplebucket");
         assert_eq!(
-            us_req.url().as_str(),
-            "https://minio.example.com:9000/examplebucket"
-        );
-        assert_eq!(
-            us_req
-                .headers()
-                .get("x-amz-content-sha256")
-                .and_then(|v| v.to_str().ok()),
+            us_req.headers().get("x-amz-content-sha256").and_then(|v| v.to_str().ok()),
             Some(sign::EMPTY_PAYLOAD_SHA256)
         );
 
@@ -810,17 +739,11 @@ mod tests {
         let ap_req = build(&ap_spec, &ap_se, ap_body);
         assert_eq!(ap_req.method(), Method::PUT);
         assert_eq!(
-            ap_req
-                .headers()
-                .get("x-amz-content-sha256")
-                .and_then(|v| v.to_str().ok()),
+            ap_req.headers().get("x-amz-content-sha256").and_then(|v| v.to_str().ok()),
             Some(expected_hash.as_str())
         );
         assert_eq!(
-            ap_req
-                .headers()
-                .get("content-type")
-                .and_then(|v| v.to_str().ok()),
+            ap_req.headers().get("content-type").and_then(|v| v.to_str().ok()),
             Some("application/xml")
         );
     }
@@ -842,10 +765,7 @@ mod tests {
         .expect("构造成功");
 
         let error = client.ping().await.expect_err("127.0.0.1:1 必须失败");
-        assert!(
-            matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)),
-            "{error:?}"
-        );
+        assert!(matches!(error, S3Error::Connection(_) | S3Error::Timeout(_)), "{error:?}");
         assert!(error.is_retryable());
 
         let health = client.health_check().await.expect("健康检查不返回 Err");
@@ -868,10 +788,7 @@ mod tests {
             .put_object(&key, Bytes::from_static(b"x"), &UploadOptions::default())
             .await
             .is_err());
-        assert!(client
-            .get_object(&key, &DownloadOptions::default())
-            .await
-            .is_err());
+        assert!(client.get_object(&key, &DownloadOptions::default()).await.is_err());
         assert!(client.get_object_bytes(&key).await.is_err());
         assert!(client.delete_object(&key).await.is_err());
         assert!(client.head_object(&key).await.is_err());
@@ -881,10 +798,8 @@ mod tests {
     #[tokio::test]
     async fn list_objects_rejects_zero_max_keys_before_network() {
         let client = S3Client::new(config("examplebucket")).expect("构造成功");
-        let error = client
-            .list_objects_v2(None, None, Some(0))
-            .await
-            .expect_err("max_keys=0 必须拒绝");
+        let error =
+            client.list_objects_v2(None, None, Some(0)).await.expect_err("max_keys=0 必须拒绝");
         assert!(matches!(error, S3Error::Config(_)));
     }
 
@@ -893,13 +808,8 @@ mod tests {
         let client = S3Client::new(config("examplebucket")).expect("构造成功");
         let key = ObjectKey::new("k").expect("合法键");
         // `(ObjectMeta, ByteStream)` 不实现 Debug，故用 matches! 判定。
-        let result = client
-            .get_object(&key, &DownloadOptions::with_range(9, 0))
-            .await;
-        assert!(
-            matches!(result, Err(S3Error::Config(_))),
-            "反向范围必须拒绝"
-        );
+        let result = client.get_object(&key, &DownloadOptions::with_range(9, 0)).await;
+        assert!(matches!(result, Err(S3Error::Config(_))), "反向范围必须拒绝");
     }
 
     const TEST_CA_PEM: &str = "\
@@ -968,10 +878,7 @@ R/XOYZsjQk8fEvtmT3yP3xsb8mY=
             .tls_ca_file(missing.to_str().expect("path"))
             .build()
             .expect("config");
-        assert!(matches!(
-            S3Client::new(missing_cfg),
-            Err(S3Error::Config(_))
-        ));
+        assert!(matches!(S3Client::new(missing_cfg), Err(S3Error::Config(_))));
 
         let non_pem = write_temp_pem("non-pem", b"not a pem cert");
         let non_pem_cfg = S3Config::builder()
@@ -981,10 +888,7 @@ R/XOYZsjQk8fEvtmT3yP3xsb8mY=
             .tls_ca_file(non_pem.to_str().expect("path"))
             .build()
             .expect("config");
-        assert!(matches!(
-            S3Client::new(non_pem_cfg),
-            Err(S3Error::Config(_))
-        ));
+        assert!(matches!(S3Client::new(non_pem_cfg), Err(S3Error::Config(_))));
 
         let bad_der = write_temp_pem(
             "bad-der",
@@ -997,10 +901,7 @@ R/XOYZsjQk8fEvtmT3yP3xsb8mY=
             .tls_ca_file(bad_der.to_str().expect("path"))
             .build()
             .expect("config");
-        assert!(matches!(
-            S3Client::new(bad_der_cfg),
-            Err(S3Error::Config(_))
-        ));
+        assert!(matches!(S3Client::new(bad_der_cfg), Err(S3Error::Config(_))));
 
         let _ = std::fs::remove_file(&valid_path);
         let _ = std::fs::remove_file(&non_pem);
@@ -1027,13 +928,7 @@ R/XOYZsjQk8fEvtmT3yP3xsb8mY=
             match expected {
                 Some(flag) => assert_eq!(result.expect("status ok/404"), flag, "{status_line}"),
                 None => assert!(
-                    matches!(
-                        result,
-                        Err(S3Error::Backend {
-                            status: 401 | 403,
-                            ..
-                        })
-                    ),
+                    matches!(result, Err(S3Error::Backend { status: 401 | 403, .. })),
                     "{status_line} -> {result:?}"
                 ),
             }

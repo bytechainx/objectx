@@ -162,9 +162,7 @@ impl OssConfigBuilder {
             endpoint: self
                 .endpoint
                 .ok_or_else(|| OssError::Config("oss endpoint required".into()))?,
-            bucket: self
-                .bucket
-                .ok_or_else(|| OssError::Config("oss bucket required".into()))?,
+            bucket: self.bucket.ok_or_else(|| OssError::Config("oss bucket required".into()))?,
             access_key_id: self
                 .access_key_id
                 .ok_or_else(|| OssError::Config("oss access_key_id required".into()))?,
@@ -173,16 +171,12 @@ impl OssConfigBuilder {
                 .ok_or_else(|| OssError::Config("oss access_key_secret required".into()))?,
             region: self.region.unwrap_or_else(|| DEFAULT_REGION.into()),
             request_timeout: self.request_timeout.unwrap_or(DEFAULT_REQUEST_TIMEOUT),
-            operation_deadline: self
-                .operation_deadline
-                .unwrap_or(DEFAULT_OPERATION_DEADLINE),
+            operation_deadline: self.operation_deadline.unwrap_or(DEFAULT_OPERATION_DEADLINE),
             acquire_timeout: self.acquire_timeout.unwrap_or(DEFAULT_ACQUIRE_TIMEOUT),
             max_in_flight: self.max_in_flight.unwrap_or(DEFAULT_MAX_IN_FLIGHT),
             max_object_bytes: self.max_object_bytes.unwrap_or(DEFAULT_MAX_OBJECT_BYTES),
             max_buffer_bytes: self.max_buffer_bytes.unwrap_or(DEFAULT_MAX_BUFFER_BYTES),
-            max_error_body_bytes: self
-                .max_error_body_bytes
-                .unwrap_or(DEFAULT_MAX_ERROR_BODY_BYTES),
+            max_error_body_bytes: self.max_error_body_bytes.unwrap_or(DEFAULT_MAX_ERROR_BODY_BYTES),
             security_token: self.security_token,
             sse_enabled: self.sse_enabled.unwrap_or(false),
         };

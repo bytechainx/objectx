@@ -28,11 +28,7 @@ fn accepts_valid_keys_verbatim() {
         "x".repeat(MAX_OBJECT_KEY_BYTES).as_str(),
     ] {
         let parsed = ObjectKey::new(key).unwrap_or_else(|error| panic!("`{key}` 应合法: {error}"));
-        assert_eq!(
-            parsed.as_str(),
-            key,
-            "键内容必须原样保留（不做 trim 或改写）"
-        );
+        assert_eq!(parsed.as_str(), key, "键内容必须原样保留（不做 trim 或改写）");
         assert_eq!(parsed.to_string(), key);
         assert_eq!(AsRef::<str>::as_ref(&parsed), key);
     }

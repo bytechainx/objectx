@@ -72,8 +72,5 @@ fn main() {
         black_box((i, &config, &digest, &encoded, &url));
     }
     let elapsed = start.elapsed();
-    println!(
-        "bench_s3x_hot_path: iters={n} total={elapsed:?} per_iter={:?}",
-        elapsed / n
-    );
+    println!("bench_s3x_hot_path: iters={n} total={elapsed:?} per_iter={:?}", elapsed / n);
 }

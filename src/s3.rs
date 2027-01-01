@@ -172,16 +172,10 @@ mod public_api_surface {
         assert_eq!(ENV_PREFIX, "FOUNDATIONX_OBJECTX_S3_");
         assert_eq!(ENV_BUCKET, "FOUNDATIONX_OBJECTX_S3_BUCKET");
         assert_eq!(ENV_ACCESS_KEY_ID, "FOUNDATIONX_OBJECTX_S3_ACCESS_KEY_ID");
-        assert_eq!(
-            ENV_ACCESS_KEY_SECRET,
-            "FOUNDATIONX_OBJECTX_S3_ACCESS_KEY_SECRET"
-        );
+        assert_eq!(ENV_ACCESS_KEY_SECRET, "FOUNDATIONX_OBJECTX_S3_ACCESS_KEY_SECRET");
         assert_eq!(ENV_SESSION_TOKEN, "FOUNDATIONX_OBJECTX_S3_SESSION_TOKEN");
         assert_eq!(ENV_REGION, "FOUNDATIONX_OBJECTX_S3_REGION");
-        assert_eq!(
-            ENV_FORCE_PATH_STYLE,
-            "FOUNDATIONX_OBJECTX_S3_FORCE_PATH_STYLE"
-        );
+        assert_eq!(ENV_FORCE_PATH_STYLE, "FOUNDATIONX_OBJECTX_S3_FORCE_PATH_STYLE");
         assert_eq!(S3_SERVICE, "s3");
         assert_eq!(ALGORITHM, "AWS4-HMAC-SHA256");
         assert_eq!(TERMINATOR, "aws4_request");
@@ -196,14 +190,8 @@ mod public_api_surface {
             .force_path_style(true)
             .build()
             .expect("配置有效");
-        assert_eq!(
-            config.effective_endpoint(),
-            "https://minio.example.com:9000"
-        );
-        assert_eq!(
-            config.bucket_url(),
-            "https://minio.example.com:9000/examplebucket"
-        );
+        assert_eq!(config.effective_endpoint(), "https://minio.example.com:9000");
+        assert_eq!(config.bucket_url(), "https://minio.example.com:9000/examplebucket");
 
         let key = ObjectKey::new("dir/k.txt").expect("合法键");
         assert_eq!(
@@ -226,9 +214,7 @@ mod public_api_surface {
         assert!(is_s3_retryable(&S3Error::Connection("x".into())));
         assert!(backoff_delay(&default_retry_config(), 1).as_millis() > 0);
 
-        let meta = ObjectMeta::new("k")
-            .with_size(1)
-            .insert_user_metadata("SHA256", "abc");
+        let meta = ObjectMeta::new("k").with_size(1).insert_user_metadata("SHA256", "abc");
         assert_eq!(meta.size, 1);
         assert_eq!(meta.user_metadata("sha256"), Some("abc"));
         let _ = ObjectMeta::with_user_metadata;
@@ -246,10 +232,7 @@ mod public_api_surface {
         let _ = S3Client::put_objects;
         let _ = S3Client::get_objects;
         let _ = S3Client::delete_objects;
-        assert_eq!(
-            aws_endpoint_for_region("us-east-1"),
-            "https://s3.us-east-1.amazonaws.com"
-        );
+        assert_eq!(aws_endpoint_for_region("us-east-1"), "https://s3.us-east-1.amazonaws.com");
     }
 
     #[test]

@@ -45,14 +45,7 @@ impl S3Client {
         let http = build_http_client(&config)?;
         let retry = RetryConfig::new(config.max_retries, retry::DEFAULT_BASE_DELAY_MS);
         let sem = Arc::new(Semaphore::new(config.max_in_flight));
-        Ok(Self {
-            inner: Arc::new(Inner {
-                http,
-                config,
-                retry,
-                sem,
-            }),
-        })
+        Ok(Self { inner: Arc::new(Inner { http, config, retry, sem }) })
     }
 
     /// 按配置构造客户端（异步入口，与同级适配器保持一致的调用形态）。
@@ -100,10 +93,7 @@ impl S3Client {
         let response = self.inner.send(&spec, None).await?;
         let status = response.status();
         if is_reachable_without_permission(status) {
-            debug!(
-                status = status.as_u16(),
-                "s3 ping 返回权限错误，端点视为可达"
-            );
+            debug!(status = status.as_u16(), "s3 ping 返回权限错误，端点视为可达");
             return Ok(());
         }
         if !status.is_success() {
@@ -192,23 +182,20 @@ impl S3Client {
         match self.create_bucket().await {
             Ok(()) => Ok(true),
             Err(error) => match &error {
-                S3Error::Backend {
-                    status: 409,
-                    code: Some(code),
-                    ..
-                } if code == "BucketAlreadyOwnedByYou" => Ok(false),
-                S3Error::Backend {
-                    status: 409,
-                    code: Some(code),
-                    ..
-                } if code == "BucketAlreadyExists" => match self.bucket_exists().await {
-                    Ok(true) => Ok(false),
+                S3Error::Backend { status: 409, code: Some(code), .. }
+                    if code == "BucketAlreadyOwnedByYou" =>
+                {
                     Ok(false)
-                    | Err(S3Error::Backend {
-                        status: 401 | 403, ..
-                    }) => Err(error),
-                    Err(check_error) => Err(check_error),
-                },
+                }
+                S3Error::Backend { status: 409, code: Some(code), .. }
+                    if code == "BucketAlreadyExists" =>
+                {
+                    match self.bucket_exists().await {
+                        Ok(true) => Ok(false),
+                        Ok(false) | Err(S3Error::Backend { status: 401 | 403, .. }) => Err(error),
+                        Err(check_error) => Err(check_error),
+                    }
+                }
                 _ => Err(error),
             },
         }
@@ -228,9 +215,7 @@ impl S3Client {
         body: Bytes,
         options: &UploadOptions,
     ) -> S3Result<ObjectMeta> {
-        self.put_object_versioned(key, body, options)
-            .await
-            .map(|result| result.object)
+        self.put_object_versioned(key, body, options).await.map(|result| result.object)
     }
 
     /// 上传一段内存数据，返回元数据及 `x-amz-version-id` 响应头。
@@ -318,28 +303,18 @@ impl S3Client {
             .with_headers(options.additional_headers()?)
             .with_payload_hash(UNSIGNED_PAYLOAD);
         let _permit = self.inner.acquire().await?;
-        let mut request = self
-            .inner
-            .build_request(&spec, None)?
-            .body(reqwest::Body::wrap_stream(stream));
+        let mut request =
+            self.inner.build_request(&spec, None)?.body(reqwest::Body::wrap_stream(stream));
         if let Some(content_length) = content_length {
             request = request.header(reqwest::header::CONTENT_LENGTH, content_length);
         }
-        let response = request
-            .send()
-            .await
-            .map_err(|error| map_transport_error(&error))?;
+        let response = request.send().await.map_err(|error| map_transport_error(&error))?;
         let status = response.status();
         if !status.is_success() {
             let response_body = read_body_prefix(response).await;
             return Err(map_http_error(status, &response_body));
         }
-        Ok(upload_meta(
-            key,
-            content_length.unwrap_or_default(),
-            options,
-            response.headers(),
-        ))
+        Ok(upload_meta(key, content_length.unwrap_or_default(), options, response.headers()))
     }
 
     /// 下载对象：返回元数据与字节流（内容按需读取）。
@@ -375,9 +350,7 @@ impl S3Client {
         version_id: &str,
         options: &DownloadOptions,
     ) -> S3Result<(VersionedObjectMeta, ByteStream)> {
-        let (permit, response) = self
-            .get_object_response(key, options, Some(version_id))
-            .await?;
+        let (permit, response) = self.get_object_response(key, options, Some(version_id)).await?;
         let meta = versioned_read_meta(key, response.headers(), version_id)?;
         Ok((meta, guarded_body_stream(permit, response)))
     }
@@ -392,14 +365,10 @@ impl S3Client {
         key: &ObjectKey,
         version_id: &str,
     ) -> S3Result<(VersionedObjectMeta, Bytes)> {
-        let (_permit, response) = self
-            .get_object_response(key, &DownloadOptions::default(), Some(version_id))
-            .await?;
+        let (_permit, response) =
+            self.get_object_response(key, &DownloadOptions::default(), Some(version_id)).await?;
         let meta = versioned_read_meta(key, response.headers(), version_id)?;
-        let bytes = response
-            .bytes()
-            .await
-            .map_err(|error| map_transport_error(&error))?;
+        let bytes = response.bytes().await.map_err(|error| map_transport_error(&error))?;
         Ok((meta, bytes))
     }
 
@@ -439,10 +408,7 @@ impl S3Client {
             async move { self.inner.send_checked(spec, None).await }
         })
         .await?;
-        response
-            .bytes()
-            .await
-            .map_err(|error| map_transport_error(&error))
+        response.bytes().await.map_err(|error| map_transport_error(&error))
     }
 
     /// 拒绝「明文 HTTP + 未签名载荷」这一组合。
@@ -545,10 +511,7 @@ impl S3Client {
             if max_keys == 0 {
                 return Err(S3Error::Config("max_keys 必须 ≥ 1".to_owned()));
             }
-            query.push((
-                "max-keys".to_owned(),
-                max_keys.min(MAX_LIST_KEYS).to_string(),
-            ));
+            query.push(("max-keys".to_owned(), max_keys.min(MAX_LIST_KEYS).to_string()));
         }
         let spec = RequestSpec::new(Method::GET, &self.inner.config, None).with_query(query);
         let response = retry::with_retry(&self.inner.retry, "list_objects_v2", || {
@@ -557,10 +520,7 @@ impl S3Client {
         })
         .await?;
         // 成功响应必须完整读取（页面大小由 max-keys 约束）。
-        let body = response
-            .bytes()
-            .await
-            .map_err(|error| map_transport_error(&error))?;
+        let body = response.bytes().await.map_err(|error| map_transport_error(&error))?;
         let text = String::from_utf8_lossy(&body);
         xml::parse_list_objects_v2(&text).map_err(|error| with_body_prefix(&error, &text))
     }

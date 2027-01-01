@@ -124,10 +124,7 @@ struct EnvGuard {
 impl EnvGuard {
     async fn set(values: &[(&str, &str)]) -> Self {
         let lock = ENV_LOCK.lock().await;
-        let guard = Self {
-            previous: minio_env().collect(),
-            _lock: lock,
-        };
+        let guard = Self { previous: minio_env().collect(), _lock: lock };
         for (name, _) in &guard.previous {
             std::env::remove_var(name);
         }
@@ -164,10 +161,7 @@ async fn minio_env_guard_restores_on_unwind() {
     .catch_unwind()
     .await;
     let panic = result.expect_err("用例应触发预设的 panic");
-    assert_eq!(
-        panic.downcast_ref::<&str>().copied(),
-        Some("验证环境变量守卫的展开路径")
-    );
+    assert_eq!(panic.downcast_ref::<&str>().copied(), Some("验证环境变量守卫的展开路径"));
     assert_eq!(snapshot().await, previous);
 }
 
@@ -194,10 +188,7 @@ async fn e2e_minio_config_env_toml_and_validate() {
 
     let parsed = MinioConfig::from_toml("bucket = \"e2e-minio\"\naccess_key_id = \"minioadmin\"\n")
         .expect("TOML 非凭据字段应解析");
-    assert_eq!(
-        parsed.s3_config().endpoint.as_deref(),
-        Some(DEFAULT_ENDPOINT)
-    );
+    assert_eq!(parsed.s3_config().endpoint.as_deref(), Some(DEFAULT_ENDPOINT));
     assert!(parsed.s3_config().force_path_style);
     assert!(matches!(parsed.validate(), Err(S3Error::Config(_))));
 
@@ -220,9 +211,7 @@ async fn e2e_minio_config_env_toml_and_validate() {
     cfg.validate().expect("完整配置校验必须通过");
     let rendered = format!("{cfg:?}");
     assert!(!rendered.contains("minio-secret"), "{rendered}");
-    let client = MinioClient::connect(cfg.clone())
-        .await
-        .expect("从显式配置构造客户端");
+    let client = MinioClient::connect(cfg.clone()).await.expect("从显式配置构造客户端");
     assert_eq!(client.config().user_agent, "objectx-minio-e2e/1");
     let inner = cfg.into_s3_config();
     assert_eq!(inner.bucket, "e2e-minio");
@@ -255,10 +244,7 @@ async fn e2e_minio_client_full_offline_roundtrip() {
         ("HTTP/1.1 200 OK", del_xml),
     ];
     let (endpoint, _, handle) = spawn_scripted_server(
-        responses
-            .into_iter()
-            .map(|(status, body)| (status, Vec::new(), body))
-            .collect(),
+        responses.into_iter().map(|(status, body)| (status, Vec::new(), body)).collect(),
     );
 
     let client = {
@@ -276,9 +262,7 @@ async fn e2e_minio_client_full_offline_roundtrip() {
             (ENV_REQUEST_TIMEOUT_MS, "2000"),
         ])
         .await;
-        MinioClient::connect_from_env()
-            .await
-            .expect("从环境构造客户端")
+        MinioClient::connect_from_env().await.expect("从环境构造客户端")
     };
     let config = client.config();
     assert_eq!(config.endpoint.as_deref(), Some(endpoint.as_str()));
@@ -312,64 +296,38 @@ async fn e2e_minio_client_full_offline_roundtrip() {
         .await
         .expect("put_object_stream");
 
-    let (_meta, mut stream) = client
-        .get_object(&k1, &DownloadOptions::default())
-        .await
-        .expect("get_object");
+    let (_meta, mut stream) =
+        client.get_object(&k1, &DownloadOptions::default()).await.expect("get_object");
     let mut got = Vec::new();
     while let Some(chunk) = stream.next().await {
         got.extend_from_slice(&chunk.expect("chunk"));
     }
     assert_eq!(got, b"abc");
     assert_eq!(
-        client
-            .get_object_bytes(&k1)
-            .await
-            .expect("get_object_bytes"),
+        client.get_object_bytes(&k1).await.expect("get_object_bytes"),
         Bytes::from_static(b"abc")
     );
     let _ = client.head_object(&k1).await.expect("head_object");
-    let listed = client
-        .list_objects_v2(None, None, None)
-        .await
-        .expect("list_objects_v2");
+    let listed = client.list_objects_v2(None, None, None).await.expect("list_objects_v2");
     assert_eq!(listed.keys.len(), 1);
     client.delete_object(&k1).await.expect("delete_object");
 
     assert_eq!(MAX_DELETE_OBJECTS, 1_000);
     let puts = client
         .put_objects(
-            &[
-                (k1.clone(), Bytes::from_static(b"v1")),
-                (k2.clone(), Bytes::from_static(b"v2")),
-            ],
+            &[(k1.clone(), Bytes::from_static(b"v1")), (k2.clone(), Bytes::from_static(b"v2"))],
             &UploadOptions::default(),
         )
         .await;
     assert!(puts.iter().all(|item| item.result.is_ok()));
 
-    let gets = client
-        .get_objects(&[k1.clone(), k2.clone()], &DownloadOptions::default())
-        .await;
-    assert_eq!(
-        gets[0].result.as_ref().unwrap().1,
-        Bytes::from_static(b"v1")
-    );
-    assert_eq!(
-        gets[1].result.as_ref().unwrap().1,
-        Bytes::from_static(b"v2")
-    );
+    let gets = client.get_objects(&[k1.clone(), k2.clone()], &DownloadOptions::default()).await;
+    assert_eq!(gets[0].result.as_ref().unwrap().1, Bytes::from_static(b"v1"));
+    assert_eq!(gets[1].result.as_ref().unwrap().1, Bytes::from_static(b"v2"));
 
-    let deleted = client
-        .delete_objects(&[k1, k2])
-        .await
-        .expect("delete_objects");
+    let deleted = client.delete_objects(&[k1, k2]).await.expect("delete_objects");
     assert_eq!(deleted.deleted, vec!["a.txt", "b.txt"]);
-    assert!(
-        deleted.errors.is_empty(),
-        "批量删除错误列表必须为空: {:?}",
-        deleted.errors
-    );
+    assert!(deleted.errors.is_empty(), "批量删除错误列表必须为空: {:?}", deleted.errors);
 
     let _ = handle.join();
 }
@@ -388,16 +346,8 @@ async fn minio_pins_the_first_version_after_overwrite() {
         (OK, vec![("x-amz-version-id", "v2")], ""),
         (OK, vec![("x-amz-version-id", "v2")], SECOND),
         (OK, vec![("x-amz-version-id", V1)], FIRST),
-        (
-            "HTTP/1.1 206 Partial Content",
-            vec![("x-amz-version-id", V1)],
-            "fir",
-        ),
-        (
-            OK,
-            vec![("x-amz-version-id", V1), ("etag", "\"first-etag\"")],
-            "",
-        ),
+        ("HTTP/1.1 206 Partial Content", vec![("x-amz-version-id", V1)], "fir"),
+        (OK, vec![("x-amz-version-id", V1), ("etag", "\"first-etag\"")], ""),
         (
             NOT_FOUND,
             vec![],
@@ -430,10 +380,8 @@ async fn minio_pins_the_first_version_after_overwrite() {
     assert_eq!(read.version_id.as_deref(), Some(v1));
     assert_eq!(body, FIRST);
     assert_eq!(sha256_hex(&body), sha256_hex(FIRST.as_bytes()));
-    let (range, mut stream) = client
-        .get_object_version(&key, v1, &DownloadOptions::with_range(0, 2))
-        .await
-        .unwrap();
+    let (range, mut stream) =
+        client.get_object_version(&key, v1, &DownloadOptions::with_range(0, 2)).await.unwrap();
     assert_eq!(range.object.size, 3);
     let mut ranged = Vec::new();
     while let Some(chunk) = stream.next().await {
@@ -443,10 +391,8 @@ async fn minio_pins_the_first_version_after_overwrite() {
     let head = client.head_object_version(&key, v1).await.unwrap();
     assert_eq!(head.version_id.as_deref(), Some(v1));
     assert_eq!(head.object.etag.as_deref(), Some("first-etag"));
-    assert!(
-        matches!(client.get_object_version_bytes(&key, "missing").await,
-        Err(S3Error::Backend { status: 404, code: Some(code), .. }) if code == "NoSuchVersion")
-    );
+    assert!(matches!(client.get_object_version_bytes(&key, "missing").await,
+        Err(S3Error::Backend { status: 404, code: Some(code), .. }) if code == "NoSuchVersion"));
     assert!(matches!(
         client.head_object_version(&key, "missing").await,
         Err(S3Error::Backend { status: 404, .. })
@@ -454,10 +400,8 @@ async fn minio_pins_the_first_version_after_overwrite() {
 
     server.join().unwrap();
     let requests = requests.lock().unwrap();
-    let targets: Vec<_> = requests
-        .iter()
-        .map(|request| (request.method.as_str(), request.target.as_str()))
-        .collect();
+    let targets: Vec<_> =
+        requests.iter().map(|request| (request.method.as_str(), request.target.as_str())).collect();
     assert_eq!(
         targets,
         [
@@ -501,28 +445,13 @@ async fn minio_version_reads_reject_invalid_input_and_unconfirmed_responses() {
     ]);
     let client = version_test_minio(&endpoint);
     let key = ObjectKey::new("versioned.bin").unwrap();
-    for invalid in [
-        "",
-        " ",
-        " v1",
-        "v 1",
-        "v1\r\nother: value",
-        "v\t1",
-        "v\u{7f}1",
-        "v\u{a0}1",
-    ] {
+    for invalid in ["", " ", " v1", "v 1", "v1\r\nother: value", "v\t1", "v\u{7f}1", "v\u{a0}1"] {
         assert!(
-            matches!(
-                client.get_object_version_bytes(&key, invalid).await,
-                Err(S3Error::Config(_))
-            ),
+            matches!(client.get_object_version_bytes(&key, invalid).await, Err(S3Error::Config(_))),
             "{invalid:?}"
         );
         assert!(
-            matches!(
-                client.head_object_version(&key, invalid).await,
-                Err(S3Error::Config(_))
-            ),
+            matches!(client.head_object_version(&key, invalid).await, Err(S3Error::Config(_))),
             "{invalid:?}"
         );
     }

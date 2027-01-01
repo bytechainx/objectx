@@ -33,9 +33,7 @@ pub(super) fn validate_region(region: &str) -> S3Result<()> {
         && region.len() <= 64
         && !region.starts_with('-')
         && !region.ends_with('-')
-        && region
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        && region.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
     if valid {
         Ok(())
     } else {
@@ -58,17 +56,13 @@ pub(super) fn validate_bucket(bucket: &str) -> S3Result<()> {
     if !(first.is_ascii_lowercase() || first.is_ascii_digit())
         || !(last.is_ascii_lowercase() || last.is_ascii_digit())
     {
-        return Err(S3Error::Config(
-            "bucket 必须以小写字母或数字开头与结尾".to_owned(),
-        ));
+        return Err(S3Error::Config("bucket 必须以小写字母或数字开头与结尾".to_owned()));
     }
     if !bucket
         .chars()
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '.'))
     {
-        return Err(S3Error::Config(
-            "bucket 只允许小写字母、数字、连字符与点号".to_owned(),
-        ));
+        return Err(S3Error::Config("bucket 只允许小写字母、数字、连字符与点号".to_owned()));
     }
     if bucket.contains("..") {
         return Err(S3Error::Config("bucket 不能包含连续的 `.`".to_owned()));

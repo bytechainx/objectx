@@ -20,9 +20,7 @@ impl OssPool {
     /// 当连接池已关闭、key 非法、对象超限、超时或网络/服务端异常时返回 [`crate::oss::OssError`]。
     #[tracing::instrument(skip(self, key, data))]
     pub async fn put_object(&self, key: impl Into<String>, data: Bytes) -> OssResult<()> {
-        self.put_object_with(key, data, &UploadOptions::default())
-            .await
-            .map(|_| ())
+        self.put_object_with(key, data, &UploadOptions::default()).await.map(|_| ())
     }
 
     /// 上传对象（整体驻留内存，含重试），应用 [`UploadOptions`] 并返回回执。
@@ -51,8 +49,7 @@ impl OssPool {
             self.inner.config.operation_deadline,
             || async {
                 let _permit = self.acquire().await?;
-                self.put_once(&key, &data, content_type, sse, forbid_overwrite)
-                    .await
+                self.put_once(&key, &data, content_type, sse, forbid_overwrite).await
             },
         )
         .await;
@@ -133,10 +130,7 @@ impl OssPool {
     pub async fn get_objects(&self, keys: &[&str]) -> Vec<BatchItem<Bytes>> {
         futures_util::future::join_all(keys.iter().map(|key| async move {
             let result = self.get_object(*key).await;
-            BatchItem {
-                key: (*key).to_owned(),
-                result,
-            }
+            BatchItem { key: (*key).to_owned(), result }
         }))
         .await
     }
@@ -187,11 +181,7 @@ impl OssPool {
                 }
             }
         }
-        Self::record(
-            &self.inner.deletes_ok,
-            &self.inner.deletes_err,
-            &Ok::<_, ()>(()),
-        );
+        Self::record(&self.inner.deletes_ok, &self.inner.deletes_err, &Ok::<_, ()>(()));
         Ok(merged)
     }
 

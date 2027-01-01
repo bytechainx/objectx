@@ -110,12 +110,7 @@ impl OssPool {
         retry: RetryConfig,
         credential_provider: Arc<dyn CredentialProvider>,
     ) -> OssResult<Self> {
-        std::future::ready(Self::new_with_retry(
-            config,
-            retry,
-            Some(credential_provider),
-        ))
-        .await
+        std::future::ready(Self::new_with_retry(config, retry, Some(credential_provider))).await
     }
 
     /// 从 `FOUNDATIONX_OBJECTX_OSS_*` 环境变量构造。
@@ -151,10 +146,7 @@ impl OssPool {
         let inner = &self.inner;
         OssPoolStats {
             closed: inner.closed.load(Ordering::SeqCst),
-            in_flight: inner
-                .config
-                .max_in_flight
-                .saturating_sub(inner.permits.available_permits()),
+            in_flight: inner.config.max_in_flight.saturating_sub(inner.permits.available_permits()),
             max_in_flight: inner.config.max_in_flight,
             puts_ok: inner.puts_ok.load(Ordering::Relaxed),
             puts_err: inner.puts_err.load(Ordering::Relaxed),

@@ -102,9 +102,7 @@ pub(crate) fn parse_delete_result(xml: &str) -> OssResult<DeleteObjectsResult> {
             Ok(Event::Eof) => break,
             Ok(_) => {}
             Err(error) => {
-                return Err(OssError::Serialization(format!(
-                    "DeleteResult XML 解析失败: {error}"
-                )));
+                return Err(OssError::Serialization(format!("DeleteResult XML 解析失败: {error}")));
             }
         }
     }
@@ -184,9 +182,7 @@ pub(crate) fn validate_upload_id(upload_id: &str) -> OssResult<()> {
             character.is_control() || matches!(character, '<' | '>' | '&' | '"' | '\'')
         })
     {
-        return Err(OssError::Config(
-            "multipart upload_id 非法或超过上限".into(),
-        ));
+        return Err(OssError::Config("multipart upload_id 非法或超过上限".into()));
     }
     Ok(())
 }
@@ -245,10 +241,7 @@ mod tests {
         assert!(xml.contains("<Key>a&amp;b</Key>"));
         assert!(xml.contains("<Key>dir/&lt;x&gt;</Key>"));
 
-        assert!(matches!(
-            parse_delete_result("<Other/>"),
-            Err(OssError::Serialization(_))
-        ));
+        assert!(matches!(parse_delete_result("<Other/>"), Err(OssError::Serialization(_))));
         assert!(matches!(
             parse_delete_result("<DeleteResult><Deleted>"),
             Err(OssError::Serialization(_))

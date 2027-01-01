@@ -31,10 +31,7 @@ impl OssClient {
     ) -> Vec<BatchItem<PutObjectOutput>> {
         join_all(items.iter().map(|(key, data)| async move {
             let result = self.put_object_with(key, data.clone(), options).await;
-            BatchItem {
-                key: (*key).to_owned(),
-                result,
-            }
+            BatchItem { key: (*key).to_owned(), result }
         }))
         .await
     }
@@ -45,10 +42,7 @@ impl OssClient {
     pub async fn get_objects(&self, keys: &[&str]) -> Vec<BatchItem<Bytes>> {
         join_all(keys.iter().map(|key| async move {
             let result = self.get_object(key).await;
-            BatchItem {
-                key: (*key).to_owned(),
-                result,
-            }
+            BatchItem { key: (*key).to_owned(), result }
         }))
         .await
     }

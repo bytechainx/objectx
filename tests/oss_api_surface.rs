@@ -32,36 +32,15 @@ fn constants_are_stable() {
     assert_eq!(ENV_ENDPOINT, "FOUNDATIONX_OBJECTX_OSS_ENDPOINT");
     assert_eq!(ENV_BUCKET, "FOUNDATIONX_OBJECTX_OSS_BUCKET");
     assert_eq!(ENV_ACCESS_KEY_ID, "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_ID");
-    assert_eq!(
-        ENV_ACCESS_KEY_SECRET,
-        "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_SECRET"
-    );
+    assert_eq!(ENV_ACCESS_KEY_SECRET, "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_SECRET");
     assert_eq!(ENV_REGION, "FOUNDATIONX_OBJECTX_OSS_REGION");
-    assert_eq!(
-        ENV_REQUEST_TIMEOUT_MS,
-        "FOUNDATIONX_OBJECTX_OSS_REQUEST_TIMEOUT_MS"
-    );
-    assert_eq!(
-        ENV_OPERATION_DEADLINE_MS,
-        "FOUNDATIONX_OBJECTX_OSS_OPERATION_DEADLINE_MS"
-    );
-    assert_eq!(
-        ENV_ACQUIRE_TIMEOUT_MS,
-        "FOUNDATIONX_OBJECTX_OSS_ACQUIRE_TIMEOUT_MS"
-    );
+    assert_eq!(ENV_REQUEST_TIMEOUT_MS, "FOUNDATIONX_OBJECTX_OSS_REQUEST_TIMEOUT_MS");
+    assert_eq!(ENV_OPERATION_DEADLINE_MS, "FOUNDATIONX_OBJECTX_OSS_OPERATION_DEADLINE_MS");
+    assert_eq!(ENV_ACQUIRE_TIMEOUT_MS, "FOUNDATIONX_OBJECTX_OSS_ACQUIRE_TIMEOUT_MS");
     assert_eq!(ENV_MAX_IN_FLIGHT, "FOUNDATIONX_OBJECTX_OSS_MAX_IN_FLIGHT");
-    assert_eq!(
-        ENV_MAX_OBJECT_BYTES,
-        "FOUNDATIONX_OBJECTX_OSS_MAX_OBJECT_BYTES"
-    );
-    assert_eq!(
-        ENV_MAX_BUFFER_BYTES,
-        "FOUNDATIONX_OBJECTX_OSS_MAX_BUFFER_BYTES"
-    );
-    assert_eq!(
-        ENV_MAX_ERROR_BODY_BYTES,
-        "FOUNDATIONX_OBJECTX_OSS_MAX_ERROR_BODY_BYTES"
-    );
+    assert_eq!(ENV_MAX_OBJECT_BYTES, "FOUNDATIONX_OBJECTX_OSS_MAX_OBJECT_BYTES");
+    assert_eq!(ENV_MAX_BUFFER_BYTES, "FOUNDATIONX_OBJECTX_OSS_MAX_BUFFER_BYTES");
+    assert_eq!(ENV_MAX_ERROR_BODY_BYTES, "FOUNDATIONX_OBJECTX_OSS_MAX_ERROR_BODY_BYTES");
 
     assert_eq!(HARD_MAX_IN_FLIGHT, 1_024);
     assert_eq!(HARD_MAX_OBJECT_BYTES, 48_800_000_000_000);
@@ -172,9 +151,7 @@ fn public_api_is_usable_end_to_end_without_network() {
     assert_eq!(pool.retry_config(), default_retry_config());
 
     // 预签名无需网络
-    let url = client
-        .presign_url("dir/object.txt", &PresignOptions::default())
-        .expect("presign");
+    let url = client.presign_url("dir/object.txt", &PresignOptions::default()).expect("presign");
     assert!(url.starts_with("https://example-bucket.oss.example.com/dir/object.txt?"));
     assert!(presign_url(
         "https://oss.example.com",
@@ -189,20 +166,12 @@ fn public_api_is_usable_end_to_end_without_network() {
     // 纯函数与类型
     let signature = sign_v1("secret", "GET", "", "", "date", "", "/example-bucket/k");
     assert_ne!(signature, "");
-    assert_eq!(
-        authorization_header("id", &signature),
-        format!("OSS id:{signature}")
-    );
+    assert_eq!(authorization_header("id", &signature), format!("OSS id:{signature}"));
     assert_eq!(canonicalized_resource("b", "k"), "/b/k");
-    assert!(
-        canonicalized_resource_with_subresources("b", "k", &[("uploads", None)])
-            .ends_with("?uploads")
-    );
+    assert!(canonicalized_resource_with_subresources("b", "k", &[("uploads", None)])
+        .ends_with("?uploads"));
     assert_eq!(split_parts(b"abcd", 2).len(), 2);
-    let item: BatchItem<()> = BatchItem {
-        key: "k".to_owned(),
-        result: Ok(()),
-    };
+    let item: BatchItem<()> = BatchItem { key: "k".to_owned(), result: Ok(()) };
     assert_eq!(item.key, "k");
     assert!(item.result.is_ok());
     let result = DeleteObjectsResult {
@@ -224,13 +193,10 @@ fn public_api_is_usable_end_to_end_without_network() {
 #[tokio::test]
 async fn retry_helpers_are_usable() {
     let config = RetryConfig::fixed(2, 0);
-    let value = with_retry(&config, "op", || async { Ok::<_, OssError>(1u8) })
-        .await
-        .expect("ok");
+    let value = with_retry(&config, "op", || async { Ok::<_, OssError>(1u8) }).await.expect("ok");
     assert_eq!(value, 1);
-    let value = with_retry_default(&config, "op", || async { Ok::<_, OssError>(2u8) })
-        .await
-        .expect("ok");
+    let value =
+        with_retry_default(&config, "op", || async { Ok::<_, OssError>(2u8) }).await.expect("ok");
     assert_eq!(value, 2);
     let value = with_retry_deadline(&config, "op", Duration::from_secs(1), || async {
         Ok::<_, OssError>(3u8)

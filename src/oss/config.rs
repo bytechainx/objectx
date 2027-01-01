@@ -270,9 +270,8 @@ impl OssConfig {
         }
         let endpoint = Url::parse(&self.endpoint)
             .map_err(|error| OssError::Config(format!("oss endpoint URL 非法: {error}")))?;
-        let host = endpoint
-            .host_str()
-            .ok_or_else(|| OssError::Config("oss endpoint 缺少 host".into()))?;
+        let host =
+            endpoint.host_str().ok_or_else(|| OssError::Config("oss endpoint 缺少 host".into()))?;
         if endpoint.scheme() != "https" && !(endpoint.scheme() == "http" && host_is_loopback(host))
         {
             return Err(OssError::Config("远程 OSS endpoint 必须使用 HTTPS".into()));
@@ -299,21 +298,11 @@ impl OssConfig {
             return Err(OssError::Config("oss timeout/deadline 必须大于零".into()));
         }
         if self.operation_deadline < self.request_timeout {
-            return Err(OssError::Config(
-                "operation_deadline 不得小于 request_timeout".into(),
-            ));
+            return Err(OssError::Config("operation_deadline 不得小于 request_timeout".into()));
         }
         validate_limit("max_in_flight", self.max_in_flight, HARD_MAX_IN_FLIGHT)?;
-        validate_limit(
-            "max_object_bytes",
-            self.max_object_bytes,
-            HARD_MAX_OBJECT_BYTES,
-        )?;
-        validate_limit(
-            "max_buffer_bytes",
-            self.max_buffer_bytes,
-            HARD_MAX_BUFFER_BYTES,
-        )?;
+        validate_limit("max_object_bytes", self.max_object_bytes, HARD_MAX_OBJECT_BYTES)?;
+        validate_limit("max_buffer_bytes", self.max_buffer_bytes, HARD_MAX_BUFFER_BYTES)?;
         validate_limit(
             "max_error_body_bytes",
             self.max_error_body_bytes,
@@ -336,22 +325,15 @@ use self::tomlfile::{reject_secret_keys_in_toml, OssTomlFile};
 
 fn validate_limit(name: &str, value: usize, hard_max: usize) -> OssResult<()> {
     if value == 0 || value > hard_max {
-        return Err(OssError::Config(format!(
-            "{name} 必须在 1..={hard_max} 范围内"
-        )));
+        return Err(OssError::Config(format!("{name} 必须在 1..={hard_max} 范围内")));
     }
     Ok(())
 }
 
 fn host_is_loopback(host: &str) -> bool {
-    let host = host
-        .strip_prefix('[')
-        .and_then(|value| value.strip_suffix(']'))
-        .unwrap_or(host);
+    let host = host.strip_prefix('[').and_then(|value| value.strip_suffix(']')).unwrap_or(host);
     host.eq_ignore_ascii_case("localhost")
-        || host
-            .parse::<IpAddr>()
-            .is_ok_and(|address| address.is_loopback())
+        || host.parse::<IpAddr>().is_ok_and(|address| address.is_loopback())
 }
 
 fn valid_bucket(bucket: &str) -> bool {
@@ -402,10 +384,7 @@ mod tests {
 
     #[test]
     fn debug_omits_security_token() {
-        let config = full_builder()
-            .security_token("sts-token-value")
-            .build()
-            .expect("cfg");
+        let config = full_builder().security_token("sts-token-value").build().expect("cfg");
         let debug = format!("{config:?}");
         assert!(!debug.contains("sts-token-value"));
         assert!(!debug.contains("security_token"));
@@ -416,10 +395,7 @@ mod tests {
         let error = OssConfig::builder().build().expect_err("endpoint required");
         assert!(error.to_string().contains("endpoint"));
 
-        let error = full_builder()
-            .max_in_flight(0)
-            .build()
-            .expect_err("zero in-flight");
+        let error = full_builder().max_in_flight(0).build().expect_err("zero in-flight");
         assert!(error.to_string().contains("max_in_flight"));
 
         let error = full_builder()
@@ -437,10 +413,8 @@ mod tests {
 
     #[test]
     fn validate_rejects_bad_endpoint_bucket_and_timeouts() {
-        let error = full_builder()
-            .endpoint("http://oss.example.com")
-            .build()
-            .expect_err("remote http");
+        let error =
+            full_builder().endpoint("http://oss.example.com").build().expect_err("remote http");
         assert!(error.to_string().contains("HTTPS"));
 
         full_builder()
@@ -454,10 +428,7 @@ mod tests {
             .expect_err("endpoint extras");
         assert!(error.to_string().contains("endpoint"));
 
-        let error = full_builder()
-            .bucket("Bad_Bucket")
-            .build()
-            .expect_err("bucket");
+        let error = full_builder().bucket("Bad_Bucket").build().expect_err("bucket");
         assert!(error.to_string().contains("bucket"));
 
         let error = full_builder()
@@ -467,10 +438,7 @@ mod tests {
             .expect_err("deadline < timeout");
         assert!(error.to_string().contains("operation_deadline"));
 
-        let error = full_builder()
-            .access_key_secret("   ")
-            .build()
-            .expect_err("empty secret");
+        let error = full_builder().access_key_secret("   ").build().expect_err("empty secret");
         assert!(error.to_string().contains("access_key_secret"));
 
         // max_object_bytes 可大于 max_buffer_bytes：对象上界与缓冲上界相互独立。
@@ -603,36 +571,15 @@ bucket = "demo-bucket"
         assert_eq!(ENV_ENDPOINT, "FOUNDATIONX_OBJECTX_OSS_ENDPOINT");
         assert_eq!(ENV_BUCKET, "FOUNDATIONX_OBJECTX_OSS_BUCKET");
         assert_eq!(ENV_ACCESS_KEY_ID, "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_ID");
-        assert_eq!(
-            ENV_ACCESS_KEY_SECRET,
-            "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_SECRET"
-        );
+        assert_eq!(ENV_ACCESS_KEY_SECRET, "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_SECRET");
         assert_eq!(ENV_REGION, "FOUNDATIONX_OBJECTX_OSS_REGION");
-        assert_eq!(
-            ENV_REQUEST_TIMEOUT_MS,
-            "FOUNDATIONX_OBJECTX_OSS_REQUEST_TIMEOUT_MS"
-        );
-        assert_eq!(
-            ENV_OPERATION_DEADLINE_MS,
-            "FOUNDATIONX_OBJECTX_OSS_OPERATION_DEADLINE_MS"
-        );
-        assert_eq!(
-            ENV_ACQUIRE_TIMEOUT_MS,
-            "FOUNDATIONX_OBJECTX_OSS_ACQUIRE_TIMEOUT_MS"
-        );
+        assert_eq!(ENV_REQUEST_TIMEOUT_MS, "FOUNDATIONX_OBJECTX_OSS_REQUEST_TIMEOUT_MS");
+        assert_eq!(ENV_OPERATION_DEADLINE_MS, "FOUNDATIONX_OBJECTX_OSS_OPERATION_DEADLINE_MS");
+        assert_eq!(ENV_ACQUIRE_TIMEOUT_MS, "FOUNDATIONX_OBJECTX_OSS_ACQUIRE_TIMEOUT_MS");
         assert_eq!(ENV_MAX_IN_FLIGHT, "FOUNDATIONX_OBJECTX_OSS_MAX_IN_FLIGHT");
-        assert_eq!(
-            ENV_MAX_OBJECT_BYTES,
-            "FOUNDATIONX_OBJECTX_OSS_MAX_OBJECT_BYTES"
-        );
-        assert_eq!(
-            ENV_MAX_BUFFER_BYTES,
-            "FOUNDATIONX_OBJECTX_OSS_MAX_BUFFER_BYTES"
-        );
-        assert_eq!(
-            ENV_MAX_ERROR_BODY_BYTES,
-            "FOUNDATIONX_OBJECTX_OSS_MAX_ERROR_BODY_BYTES"
-        );
+        assert_eq!(ENV_MAX_OBJECT_BYTES, "FOUNDATIONX_OBJECTX_OSS_MAX_OBJECT_BYTES");
+        assert_eq!(ENV_MAX_BUFFER_BYTES, "FOUNDATIONX_OBJECTX_OSS_MAX_BUFFER_BYTES");
+        assert_eq!(ENV_MAX_ERROR_BODY_BYTES, "FOUNDATIONX_OBJECTX_OSS_MAX_ERROR_BODY_BYTES");
     }
 
     #[test]

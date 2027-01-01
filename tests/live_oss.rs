@@ -106,10 +106,8 @@ macro_rules! require {
 
 /// 本用例唯一前缀：`bytechainx-e2e/<pid>-<nanos>/`。
 fn unique_prefix() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("系统时间应晚于 UNIX_EPOCH")
-        .as_nanos();
+    let nanos =
+        SystemTime::now().duration_since(UNIX_EPOCH).expect("系统时间应晚于 UNIX_EPOCH").as_nanos();
     format!("bytechainx-e2e/{}-{}/", std::process::id(), nanos)
 }
 
@@ -120,10 +118,7 @@ fn m<T>(result: OssResult<T>) -> Result<T, String> {
 
 /// 从 endpoint 提取 host（去 scheme 与尾斜杠），用于预签名 URL 形态断言。
 fn endpoint_host(endpoint: &str) -> String {
-    endpoint
-        .trim_end_matches('/')
-        .trim_start_matches("https://")
-        .to_string()
+    endpoint.trim_end_matches('/').trim_start_matches("https://").to_string()
 }
 
 /// 读取字节流到内存（`get_stream` 断言用）。
@@ -151,36 +146,15 @@ async fn live_oss_pure_surface_config_and_credentials() {
     assert_eq!(ENV_ENDPOINT, "FOUNDATIONX_OBJECTX_OSS_ENDPOINT");
     assert_eq!(ENV_BUCKET, "FOUNDATIONX_OBJECTX_OSS_BUCKET");
     assert_eq!(ENV_ACCESS_KEY_ID, "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_ID");
-    assert_eq!(
-        ENV_ACCESS_KEY_SECRET,
-        "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_SECRET"
-    );
+    assert_eq!(ENV_ACCESS_KEY_SECRET, "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_SECRET");
     assert_eq!(ENV_REGION, "FOUNDATIONX_OBJECTX_OSS_REGION");
-    assert_eq!(
-        ENV_REQUEST_TIMEOUT_MS,
-        "FOUNDATIONX_OBJECTX_OSS_REQUEST_TIMEOUT_MS"
-    );
-    assert_eq!(
-        ENV_OPERATION_DEADLINE_MS,
-        "FOUNDATIONX_OBJECTX_OSS_OPERATION_DEADLINE_MS"
-    );
-    assert_eq!(
-        ENV_ACQUIRE_TIMEOUT_MS,
-        "FOUNDATIONX_OBJECTX_OSS_ACQUIRE_TIMEOUT_MS"
-    );
+    assert_eq!(ENV_REQUEST_TIMEOUT_MS, "FOUNDATIONX_OBJECTX_OSS_REQUEST_TIMEOUT_MS");
+    assert_eq!(ENV_OPERATION_DEADLINE_MS, "FOUNDATIONX_OBJECTX_OSS_OPERATION_DEADLINE_MS");
+    assert_eq!(ENV_ACQUIRE_TIMEOUT_MS, "FOUNDATIONX_OBJECTX_OSS_ACQUIRE_TIMEOUT_MS");
     assert_eq!(ENV_MAX_IN_FLIGHT, "FOUNDATIONX_OBJECTX_OSS_MAX_IN_FLIGHT");
-    assert_eq!(
-        ENV_MAX_OBJECT_BYTES,
-        "FOUNDATIONX_OBJECTX_OSS_MAX_OBJECT_BYTES"
-    );
-    assert_eq!(
-        ENV_MAX_BUFFER_BYTES,
-        "FOUNDATIONX_OBJECTX_OSS_MAX_BUFFER_BYTES"
-    );
-    assert_eq!(
-        ENV_MAX_ERROR_BODY_BYTES,
-        "FOUNDATIONX_OBJECTX_OSS_MAX_ERROR_BODY_BYTES"
-    );
+    assert_eq!(ENV_MAX_OBJECT_BYTES, "FOUNDATIONX_OBJECTX_OSS_MAX_OBJECT_BYTES");
+    assert_eq!(ENV_MAX_BUFFER_BYTES, "FOUNDATIONX_OBJECTX_OSS_MAX_BUFFER_BYTES");
+    assert_eq!(ENV_MAX_ERROR_BODY_BYTES, "FOUNDATIONX_OBJECTX_OSS_MAX_ERROR_BODY_BYTES");
     assert_eq!(HARD_MAX_IN_FLIGHT, 1_024);
     assert_eq!(HARD_MAX_OBJECT_BYTES, 48_800_000_000_000);
     assert_eq!(HARD_MAX_BUFFER_BYTES, 512 * 1024 * 1024);
@@ -205,10 +179,7 @@ async fn live_oss_pure_surface_config_and_credentials() {
     assert_eq!(config.region, std::env::var(ENV_REGION).unwrap_or_default());
     let debug = format!("{config:?}");
     assert!(debug.contains("<redacted>"), "Debug 必须脱敏: {debug}");
-    assert!(
-        !debug.contains(&env_secret),
-        "Debug 绝不能回显 AccessKeySecret"
-    );
+    assert!(!debug.contains(&env_secret), "Debug 绝不能回显 AccessKeySecret");
 
     // ── Builder 全 setter 链 ─────────────────────────────────────────────
     let built = OssConfig::builder()
@@ -283,10 +254,7 @@ async fn live_oss_pure_surface_config_and_credentials() {
     let path = std::env::temp_dir().join(format!(
         "ossx-live-toml-{}-{}.toml",
         std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("时钟")
-            .as_nanos()
+        SystemTime::now().duration_since(UNIX_EPOCH).expect("时钟").as_nanos()
     ));
     std::fs::write(&path, &toml_text).expect("临时 TOML 必须可写");
     let from_file = OssConfig::from_toml_file(&path).expect("from_toml_file 必须装载");
@@ -305,10 +273,7 @@ async fn live_oss_pure_surface_config_and_credentials() {
         .is_err(),
         "不支持的 schema_version 必须被拒绝"
     );
-    assert!(
-        OssConfig::from_toml("not = = toml").is_err(),
-        "非法 TOML 必须报错"
-    );
+    assert!(OssConfig::from_toml("not = = toml").is_err(), "非法 TOML 必须报错");
 
     // ── 凭据模型 ──────────────────────────────────────────────────────────
     let provider = StaticCredentialProvider::new("live-id", "live-secret-value", None);
@@ -355,10 +320,7 @@ async fn live_oss_pure_surface_config_and_credentials() {
     assert_eq!(download.range.as_deref(), Some("bytes=0-9"));
     assert!(download.if_match.is_none());
     let mut stream = byte_stream_from_bytes(Bytes::from_static(b"payload"));
-    assert_eq!(
-        stream.next().await.expect("单元素流").expect("ok"),
-        Bytes::from_static(b"payload")
-    );
+    assert_eq!(stream.next().await.expect("单元素流").expect("ok"), Bytes::from_static(b"payload"));
     assert!(stream.next().await.is_none());
 
     // ── 签名纯函数（固定向量） ───────────────────────────────────────────
@@ -372,10 +334,7 @@ async fn live_oss_pure_surface_config_and_credentials() {
         "/bucket/key",
     );
     assert_eq!(signature, "i2eNP/BLD/pc/CxWss90UYPvKI4=");
-    assert_eq!(
-        authorization_header("AKID", &signature),
-        format!("OSS AKID:{signature}")
-    );
+    assert_eq!(authorization_header("AKID", &signature), format!("OSS AKID:{signature}"));
     assert_eq!(canonicalized_resource("b", "a/b"), "/b/a/b");
     assert_eq!(canonicalized_resource("b", ""), "/b/");
     assert_eq!(
@@ -418,15 +377,7 @@ async fn live_oss_pure_surface_config_and_credentials() {
     assert!(presigned.contains("&Expires="));
     assert!(presigned.contains("&Signature="));
     assert!(
-        presign_url(
-            "http://e.com",
-            "b",
-            "k",
-            "i",
-            "s",
-            &PresignOptions::default()
-        )
-        .is_err(),
+        presign_url("http://e.com", "b", "k", "i", "s", &PresignOptions::default()).is_err(),
         "HTTP endpoint 的预签名必须被拒绝"
     );
     let default_options = PresignOptions::default();
@@ -445,14 +396,11 @@ async fn live_oss_pure_surface_config_and_credentials() {
     assert_eq!(exponential.delay_for(9), Duration::from_millis(200));
     assert_eq!(RetryConfig::default(), default_retry_config());
     assert!(RetryConfig::fixed(0, 1).validate().is_err());
-    assert!(RetryConfig::exponential(3, 200, 100, 0.0)
-        .validate()
-        .is_err());
+    assert!(RetryConfig::exponential(3, 200, 100, 0.0).validate().is_err());
     assert!(RetryConfig::exponential(3, 1, 10, 1.5).validate().is_err());
 
-    let value = with_retry(&fixed, "live-op", || async { Ok::<_, OssError>(7_u8) })
-        .await
-        .expect("Ok 路径");
+    let value =
+        with_retry(&fixed, "live-op", || async { Ok::<_, OssError>(7_u8) }).await.expect("Ok 路径");
     assert_eq!(value, 7);
     let value = with_retry_default(&fixed, "live-op", || async { Ok::<_, OssError>(8_u8) })
         .await
@@ -500,19 +448,10 @@ async fn live_oss_pure_surface_config_and_credentials() {
     assert_eq!(OssError::Config("x".into()).to_string(), "配置无效: x");
     assert_eq!(OssError::Connection("x".into()).to_string(), "连接失败: x");
     assert_eq!(OssError::Backend("x".into()).to_string(), "远端返回错误: x");
-    assert_eq!(
-        OssError::Serialization("x".into()).to_string(),
-        "序列化失败: x"
-    );
+    assert_eq!(OssError::Serialization("x".into()).to_string(), "序列化失败: x");
     assert_eq!(OssError::Timeout("x".into()).to_string(), "操作超时: x");
-    assert_eq!(
-        OssError::Unsupported("x".into()).to_string(),
-        "不支持的操作: x"
-    );
-    assert_eq!(
-        OssError::Io(std::io::Error::other("x")).to_string(),
-        "I/O 失败: x"
-    );
+    assert_eq!(OssError::Unsupported("x".into()).to_string(), "不支持的操作: x");
+    assert_eq!(OssError::Io(std::io::Error::other("x")).to_string(), "I/O 失败: x");
     assert!(OssError::Connection("net".into()).is_retryable());
     assert!(!OssError::Connection("auth/forbidden".into()).is_retryable());
     assert!(!OssError::Connection("HTTP unauthorized".into()).is_retryable());
@@ -547,9 +486,8 @@ async fn live_oss_client_construct_ping_health() {
     let via_env = OssClient::from_env().expect("from_env");
     let with_retry_client =
         OssClient::new_with_retry(config.clone(), retry).expect("new_with_retry");
-    let via_connect_retry = OssClient::connect_with_retry(config.clone(), retry)
-        .await
-        .expect("connect_with_retry");
+    let via_connect_retry =
+        OssClient::connect_with_retry(config.clone(), retry).await.expect("connect_with_retry");
 
     assert!(!client.is_closed());
     assert_eq!(client.config().bucket, config.bucket);
@@ -569,16 +507,8 @@ async fn live_oss_client_construct_ping_health() {
     let health = client.health_check().await.expect("health_check 恒为 Ok");
     assert!(health.ready, "真实桶必须 ready: {}", health.detail);
     assert!(health.bucket_accessible);
-    assert!(
-        health.latency_ms < 10_000,
-        "探活延迟应远小于超时: {}",
-        health.latency_ms
-    );
-    assert!(
-        health.detail.contains(&config.bucket),
-        "detail 应含 bucket: {}",
-        health.detail
-    );
+    assert!(health.latency_ms < 10_000, "探活延迟应远小于超时: {}", health.latency_ms);
+    assert!(health.detail.contains(&config.bucket), "detail 应含 bucket: {}", health.detail);
 }
 
 /// `OssPool` 全部构造入口（含自定义凭据提供者路径）+ ping / `health_check` / health。
@@ -594,14 +524,10 @@ async fn live_oss_pool_construct_ping_health_stats() {
     let via_env = OssPool::from_env().expect("from_env");
     let via_new_with_retry =
         OssPool::new_with_retry(config.clone(), retry, None).expect("new_with_retry");
-    let via_connect_retry = OssPool::connect_with_retry(config.clone(), retry)
-        .await
-        .expect("connect_with_retry");
-    let provider = Arc::new(StaticCredentialProvider::new(
-        config.access_key_id.clone(),
-        secret,
-        None,
-    ));
+    let via_connect_retry =
+        OssPool::connect_with_retry(config.clone(), retry).await.expect("connect_with_retry");
+    let provider =
+        Arc::new(StaticCredentialProvider::new(config.access_key_id.clone(), secret, None));
     let via_provider = OssPool::connect_with_provider(config.clone(), retry, provider)
         .await
         .expect("connect_with_provider");
@@ -626,22 +552,12 @@ async fn live_oss_pool_construct_ping_health_stats() {
     // 探活：ping / health_check / health(显式 deadline)
     pool.ping().await.expect("pool ping 必须成功");
     let health = pool.health_check().await.expect("health_check 恒为 Ok");
-    assert!(
-        health.ready && health.bucket_accessible,
-        "detail: {}",
-        health.detail
-    );
+    assert!(health.ready && health.bucket_accessible, "detail: {}", health.detail);
     assert!(health.latency_ms < 10_000);
-    let health = pool
-        .health(Duration::from_secs(10))
-        .await
-        .expect("health 恒为 Ok");
+    let health = pool.health(Duration::from_secs(10)).await.expect("health 恒为 Ok");
     assert!(health.ready, "health.detail: {}", health.detail);
     // 自定义凭据提供者路径也真实探活（每次请求向 provider 取凭据）
-    via_provider
-        .ping()
-        .await
-        .expect("自定义凭据提供者路径 ping 必须成功");
+    via_provider.ping().await.expect("自定义凭据提供者路径 ping 必须成功");
 }
 
 /// 对象 CRUD 往返：put / head / get / list（限定前缀）/ 404 映射 / delete 幂等。
@@ -678,49 +594,26 @@ async fn live_oss_object_crud_roundtrip() {
         sorted.sort();
         let mut expected = vec![key_text.clone(), key_bin.clone()];
         expected.sort();
-        require!(
-            sorted == expected,
-            "list 应恰好包含两个自建对象: {sorted:?}"
-        );
+        require!(sorted == expected, "list 应恰好包含两个自建对象: {sorted:?}");
 
         // 不存在对象：GET / HEAD 均映射 Backend
         let missing = format!("{prefix}crud/missing.txt");
-        let error = client
-            .get_object(&missing)
-            .await
-            .expect_err("缺失对象 GET 必须失败");
-        require!(
-            matches!(error, OssError::Backend(_)),
-            "GET 404 应映射 Backend: {error}"
-        );
-        let error = client
-            .head_object(&missing)
-            .await
-            .expect_err("缺失对象 HEAD 必须失败");
-        require!(
-            matches!(error, OssError::Backend(_)),
-            "HEAD 404 应映射 Backend: {error}"
-        );
+        let error = client.get_object(&missing).await.expect_err("缺失对象 GET 必须失败");
+        require!(matches!(error, OssError::Backend(_)), "GET 404 应映射 Backend: {error}");
+        let error = client.head_object(&missing).await.expect_err("缺失对象 HEAD 必须失败");
+        require!(matches!(error, OssError::Backend(_)), "HEAD 404 应映射 Backend: {error}");
 
         // 删除 + 幂等
         m(client.delete_object(&key_text).await)?;
-        require!(
-            client.get_object(&key_text).await.is_err(),
-            "删除后 GET 必须失败"
-        );
+        require!(client.get_object(&key_text).await.is_err(), "删除后 GET 必须失败");
         m(client.delete_object(&key_text).await)?;
         m(client.delete_object(&key_bin).await)?;
         Ok(())
     }
     .await;
 
-    let remaining = cleanup(&client, &keys, &prefix)
-        .await
-        .expect("清理后核查 list 必须可用");
-    assert!(
-        remaining.is_empty(),
-        "前缀 {prefix} 清理后仍有残留: {remaining:?}"
-    );
+    let remaining = cleanup(&client, &keys, &prefix).await.expect("清理后核查 list 必须可用");
+    assert!(remaining.is_empty(), "前缀 {prefix} 清理后仍有残留: {remaining:?}");
     outcome.expect("live 用例主体必须成功");
 }
 
@@ -731,10 +624,8 @@ async fn live_oss_object_crud_roundtrip() {
 async fn live_oss_batch_objects_roundtrip() {
     let client = OssClient::from_env().expect("FOUNDATIONX_OBJECTX_OSS_* 必须已注入");
     let prefix = unique_prefix();
-    let keys: Vec<String> = ["a.txt", "b.txt", "c.txt"]
-        .iter()
-        .map(|name| format!("{prefix}batch/{name}"))
-        .collect();
+    let keys: Vec<String> =
+        ["a.txt", "b.txt", "c.txt"].iter().map(|name| format!("{prefix}batch/{name}")).collect();
     let bodies: Vec<Bytes> = (0..keys.len())
         .map(|index| Bytes::from(format!("batch payload {index}").into_bytes()))
         .collect();
@@ -759,35 +650,18 @@ async fn live_oss_batch_objects_roundtrip() {
             require!(fetched == body, "批量 get 必须逐字节一致");
         }
 
-        let deleted = client
-            .delete_objects(&key_refs)
-            .await
-            .expect("批量删除必须成功");
-        require!(
-            deleted.deleted.len() == keys.len(),
-            "批量删除应覆盖全部键: {deleted:?}"
-        );
-        require!(
-            deleted.errors.is_empty(),
-            "DeleteMultipleObjects 逐键错误必须为空: {deleted:?}"
-        );
+        let deleted = client.delete_objects(&key_refs).await.expect("批量删除必须成功");
+        require!(deleted.deleted.len() == keys.len(), "批量删除应覆盖全部键: {deleted:?}");
+        require!(deleted.errors.is_empty(), "DeleteMultipleObjects 逐键错误必须为空: {deleted:?}");
         for key in &keys {
-            require!(
-                client.get_object(key).await.is_err(),
-                "批量删除后不得再读到 {key}"
-            );
+            require!(client.get_object(key).await.is_err(), "批量删除后不得再读到 {key}");
         }
         Ok(())
     }
     .await;
 
-    let remaining = cleanup(&client, &keys, &prefix)
-        .await
-        .expect("清理后核查 list 必须可用");
-    assert!(
-        remaining.is_empty(),
-        "前缀 {prefix} 清理后仍有残留: {remaining:?}"
-    );
+    let remaining = cleanup(&client, &keys, &prefix).await.expect("清理后核查 list 必须可用");
+    assert!(remaining.is_empty(), "前缀 {prefix} 清理后仍有残留: {remaining:?}");
     outcome.expect("live 用例主体必须成功");
 }
 
@@ -797,17 +671,13 @@ async fn live_oss_batch_objects_roundtrip() {
 async fn live_oss_concurrent_puts() {
     let client = OssClient::from_env().expect("FOUNDATIONX_OBJECTX_OSS_* 必须已注入");
     let prefix = unique_prefix();
-    let keys: Vec<String> = (0..4)
-        .map(|index| format!("{prefix}concurrent/obj-{index}.bin"))
-        .collect();
+    let keys: Vec<String> =
+        (0..4).map(|index| format!("{prefix}concurrent/obj-{index}.bin")).collect();
     let payloads: Vec<Bytes> = keys
         .iter()
         .enumerate()
         .map(|(index, _)| {
-            Bytes::from(vec![
-                u8::try_from(index).unwrap_or(0) + 1;
-                1024 * (index + 1)
-            ])
+            Bytes::from(vec![u8::try_from(index).unwrap_or(0) + 1; 1024 * (index + 1)])
         })
         .collect();
 
@@ -837,13 +707,8 @@ async fn live_oss_concurrent_puts() {
     }
     .await;
 
-    let remaining = cleanup(&client, &keys, &prefix)
-        .await
-        .expect("清理后核查 list 必须可用");
-    assert!(
-        remaining.is_empty(),
-        "前缀 {prefix} 清理后仍有残留: {remaining:?}"
-    );
+    let remaining = cleanup(&client, &keys, &prefix).await.expect("清理后核查 list 必须可用");
+    assert!(remaining.is_empty(), "前缀 {prefix} 清理后仍有残留: {remaining:?}");
     outcome.expect("live 用例主体必须成功");
 }
 
@@ -882,20 +747,11 @@ async fn live_oss_presigned_url_roundtrip() {
                 && url.contains("&Signature="),
             "预签名 URL 必须携带三要素: {url}"
         );
-        let response = http
-            .get(&url)
-            .send()
-            .await
-            .map_err(|error| format!("预签名 GET 失败: {error}"))?;
-        require!(
-            response.status().is_success(),
-            "预签名 GET 应成功: {}",
-            response.status()
-        );
-        let body = response
-            .bytes()
-            .await
-            .map_err(|error| format!("读取预签名 GET 响应失败: {error}"))?;
+        let response =
+            http.get(&url).send().await.map_err(|error| format!("预签名 GET 失败: {error}"))?;
+        require!(response.status().is_success(), "预签名 GET 应成功: {}", response.status());
+        let body =
+            response.bytes().await.map_err(|error| format!("读取预签名 GET 响应失败: {error}"))?;
         require!(body == payload, "预签名 GET 载荷必须逐字节一致");
 
         // 缺失对象的预签名 GET → 4xx
@@ -925,24 +781,15 @@ async fn live_oss_presigned_url_roundtrip() {
             .send()
             .await
             .map_err(|error| format!("预签名 PUT 失败: {error}"))?;
-        require!(
-            response.status().is_success(),
-            "预签名 PUT 应成功: {}",
-            response.status()
-        );
+        require!(response.status().is_success(), "预签名 PUT 应成功: {}", response.status());
         let fetched = m(client.get_object(&key_put).await)?;
         require!(fetched == payload, "预签名 PUT 写入的载荷必须可回读且一致");
         Ok(())
     }
     .await;
 
-    let remaining = cleanup(&client, &keys, &prefix)
-        .await
-        .expect("清理后核查 list 必须可用");
-    assert!(
-        remaining.is_empty(),
-        "前缀 {prefix} 清理后仍有残留: {remaining:?}"
-    );
+    let remaining = cleanup(&client, &keys, &prefix).await.expect("清理后核查 list 必须可用");
+    assert!(remaining.is_empty(), "前缀 {prefix} 清理后仍有残留: {remaining:?}");
     outcome.expect("live 用例主体必须成功");
 }
 
@@ -962,9 +809,7 @@ async fn live_oss_multipart_high_level() {
     );
 
     let outcome: Result<(), String> = async {
-        m(client
-            .put_object_multipart(&key, data.clone(), part_size)
-            .await)?;
+        m(client.put_object_multipart(&key, data.clone(), part_size).await)?;
 
         let meta = m(client.head_object(&key).await)?;
         require!(
@@ -974,26 +819,15 @@ async fn live_oss_multipart_high_level() {
         );
         let fetched = m(client.get_object(&key).await)?;
         require!(fetched == data, "multipart 写入对象必须逐字节一致");
-        require!(
-            client.multipart_orphan_audits().is_empty(),
-            "成功路径不得留下孤儿审计"
-        );
-        require!(
-            client.orphan_audit_overflow_count() == 0,
-            "成功路径不得有溢出计数"
-        );
+        require!(client.multipart_orphan_audits().is_empty(), "成功路径不得留下孤儿审计");
+        require!(client.orphan_audit_overflow_count() == 0, "成功路径不得有溢出计数");
         m(client.delete_object(&key).await)?;
         Ok(())
     }
     .await;
 
-    let remaining = cleanup(&client, &keys, &prefix)
-        .await
-        .expect("清理后核查 list 必须可用");
-    assert!(
-        remaining.is_empty(),
-        "前缀 {prefix} 清理后仍有残留: {remaining:?}"
-    );
+    let remaining = cleanup(&client, &keys, &prefix).await.expect("清理后核查 list 必须可用");
+    assert!(remaining.is_empty(), "前缀 {prefix} 清理后仍有残留: {remaining:?}");
     outcome.expect("live 用例主体必须成功");
 }
 
@@ -1017,13 +851,9 @@ async fn live_oss_multipart_low_level_complete_and_abort() {
         // 手工编排：initiate → 2 分片 → complete → 回读
         let upload_id = m(client.initiate_multipart(&key_complete).await)?;
         require!(!upload_id.is_empty(), "upload_id 不得为空");
-        let etag1 = m(client
-            .upload_part(&key_complete, &upload_id, 1, part1.clone())
-            .await)?;
+        let etag1 = m(client.upload_part(&key_complete, &upload_id, 1, part1.clone()).await)?;
         require!(!etag1.is_empty(), "分片 1 必须返回 ETag");
-        let etag2 = m(client
-            .upload_part(&key_complete, &upload_id, 2, part2.clone())
-            .await)?;
+        let etag2 = m(client.upload_part(&key_complete, &upload_id, 2, part2.clone()).await)?;
         m(client
             .complete_multipart(&key_complete, &upload_id, vec![(1, etag1), (2, etag2)])
             .await)?;
@@ -1031,10 +861,7 @@ async fn live_oss_multipart_low_level_complete_and_abort() {
         expected.extend_from_slice(&part1);
         expected.extend_from_slice(&part2);
         let fetched = m(client.get_object(&key_complete).await)?;
-        require!(
-            fetched.as_ref() == expected.as_slice(),
-            "手工 complete 的对象必须逐字节一致"
-        );
+        require!(fetched.as_ref() == expected.as_slice(), "手工 complete 的对象必须逐字节一致");
         let meta = m(client.head_object(&key_complete).await)?;
         require!(
             meta.size == u64::try_from(expected.len()).unwrap_or(u64::MAX),
@@ -1044,9 +871,7 @@ async fn live_oss_multipart_low_level_complete_and_abort() {
 
         // abort：initiate → 1 分片 → abort → complete 必失败且对象不存在；abort 幂等
         let upload_id = m(client.initiate_multipart(&key_abort).await)?;
-        let etag = m(client
-            .upload_part(&key_abort, &upload_id, 1, part1.clone())
-            .await)?;
+        let etag = m(client.upload_part(&key_abort, &upload_id, 1, part1.clone()).await)?;
         m(client.abort_multipart(&key_abort, &upload_id).await)?;
         let error = client
             .complete_multipart(&key_abort, &upload_id, vec![(1, etag)])
@@ -1056,10 +881,7 @@ async fn live_oss_multipart_low_level_complete_and_abort() {
             matches!(error, OssError::Backend(_)),
             "abort 后 complete 应映射 Backend: {error}"
         );
-        require!(
-            client.head_object(&key_abort).await.is_err(),
-            "abort 后对象必须不存在"
-        );
+        require!(client.head_object(&key_abort).await.is_err(), "abort 后对象必须不存在");
         m(client.abort_multipart(&key_abort, &upload_id).await)?;
         require!(
             client.multipart_orphan_audits().is_empty(),
@@ -1070,13 +892,8 @@ async fn live_oss_multipart_low_level_complete_and_abort() {
     }
     .await;
 
-    let remaining = cleanup(&client, &keys, &prefix)
-        .await
-        .expect("清理后核查 list 必须可用");
-    assert!(
-        remaining.is_empty(),
-        "前缀 {prefix} 清理后仍有残留: {remaining:?}"
-    );
+    let remaining = cleanup(&client, &keys, &prefix).await.expect("清理后核查 list 必须可用");
+    assert!(remaining.is_empty(), "前缀 {prefix} 清理后仍有残留: {remaining:?}");
     outcome.expect("live 用例主体必须成功");
 }
 
@@ -1094,9 +911,7 @@ async fn live_oss_pool_data_plane_and_stats() {
     let keys = vec![key_obj.clone(), key_single.clone(), key_multi.clone()];
     let payload = Bytes::from_static(b"ossx pool live payload");
     let single_data = Bytes::from(
-        (0..4096_u32)
-            .map(|index| u8::try_from(index % 256).unwrap_or(0))
-            .collect::<Vec<_>>(),
+        (0..4096_u32).map(|index| u8::try_from(index % 256).unwrap_or(0)).collect::<Vec<_>>(),
     );
     let multi_data: Vec<u8> = (0..MIN_MULTIPART_PART_BYTES * 2 + 512)
         .map(|index| u8::try_from(index % 253).unwrap_or(0))
@@ -1125,24 +940,17 @@ async fn live_oss_pool_data_plane_and_stats() {
             meta.size == u64::try_from(single_data.len()).unwrap_or(u64::MAX),
             "单分片 put_stream size 不符: {meta:?}"
         );
-        let (meta, mut stream) = m(pool
-            .get_stream(&key_single, DownloadOptions::default())
-            .await)?;
+        let (meta, mut stream) = m(pool.get_stream(&key_single, DownloadOptions::default()).await)?;
         require!(
             meta.size == u64::try_from(single_data.len()).unwrap_or(u64::MAX),
             "get_stream meta size 不符: {meta:?}"
         );
         let collected = collect_stream(&mut stream).await?;
-        require!(
-            collected.as_slice() == single_data.as_ref(),
-            "单分片流式往返必须逐字节一致"
-        );
+        require!(collected.as_slice() == single_data.as_ref(), "单分片流式往返必须逐字节一致");
 
         // 流式上传：多分片（100 KiB × 2 + 512 → 3 片，走 multipart）
-        let options = UploadOptions {
-            part_size: MIN_MULTIPART_PART_BYTES,
-            ..UploadOptions::default()
-        };
+        let options =
+            UploadOptions { part_size: MIN_MULTIPART_PART_BYTES, ..UploadOptions::default() };
         m(pool
             .put_stream(
                 &key_multi,
@@ -1150,9 +958,7 @@ async fn live_oss_pool_data_plane_and_stats() {
                 options,
             )
             .await)?;
-        let (meta, mut stream) = m(pool
-            .get_stream(&key_multi, DownloadOptions::default())
-            .await)?;
+        let (meta, mut stream) = m(pool.get_stream(&key_multi, DownloadOptions::default()).await)?;
         require!(
             meta.size == u64::try_from(multi_data.len()).unwrap_or(u64::MAX),
             "多分片 meta size 不符: {meta:?}"
@@ -1161,13 +967,9 @@ async fn live_oss_pool_data_plane_and_stats() {
         require!(collected == multi_data, "多分片流式往返必须逐字节一致");
 
         // Range 条件下载：只回前 100 字节
-        let (meta, mut stream) = m(pool
-            .get_stream(&key_multi, DownloadOptions::with_range("bytes=0-99"))
-            .await)?;
-        require!(
-            meta.size == 100,
-            "Range 响应的 meta size 应为 100: {meta:?}"
-        );
+        let (meta, mut stream) =
+            m(pool.get_stream(&key_multi, DownloadOptions::with_range("bytes=0-99")).await)?;
+        require!(meta.size == 100, "Range 响应的 meta size 应为 100: {meta:?}");
         let collected = collect_stream(&mut stream).await?;
         require!(
             collected.len() == 100 && collected == multi_data[..100],
@@ -1201,27 +1003,19 @@ async fn live_oss_pool_data_plane_and_stats() {
                 && stats.cancelled == 0,
             "成功路径不应有错误计数: {stats:?}"
         );
-        require!(
-            !stats.closed && stats.in_flight == 0,
-            "收尾统计不符: {stats:?}"
-        );
+        require!(!stats.closed && stats.in_flight == 0, "收尾统计不符: {stats:?}");
 
         // 缺失对象：get_stream / get_object 均 Err。
         // 放在成功路径计数快照之后：`get_object` 的刻意失败会计入 `gets_err`，
         // 不能污染「成功路径无错误计数」这一断言。
         require!(
-            pool.get_stream(
-                format!("{prefix}pool/missing.bin"),
-                DownloadOptions::default()
-            )
-            .await
-            .is_err(),
+            pool.get_stream(format!("{prefix}pool/missing.bin"), DownloadOptions::default())
+                .await
+                .is_err(),
             "缺失对象 get_stream 必须失败"
         );
         require!(
-            pool.get_object(format!("{prefix}pool/missing2.bin"))
-                .await
-                .is_err(),
+            pool.get_object(format!("{prefix}pool/missing2.bin")).await.is_err(),
             "缺失对象 get_object 必须失败"
         );
 
@@ -1233,13 +1027,8 @@ async fn live_oss_pool_data_plane_and_stats() {
     }
     .await;
 
-    let remaining = cleanup(&verifier, &keys, &prefix)
-        .await
-        .expect("清理后核查 list 必须可用");
-    assert!(
-        remaining.is_empty(),
-        "前缀 {prefix} 清理后仍有残留: {remaining:?}"
-    );
+    let remaining = cleanup(&verifier, &keys, &prefix).await.expect("清理后核查 list 必须可用");
+    assert!(remaining.is_empty(), "前缀 {prefix} 清理后仍有残留: {remaining:?}");
     outcome.expect("live 用例主体必须成功");
 }
 
@@ -1256,50 +1045,25 @@ async fn live_oss_close_fail_closed() {
     client.close();
     client.close();
     assert!(client.is_closed(), "close 幂等且必须置位");
-    let error = client
-        .put_object(&key, Bytes::from_static(b"x"))
-        .await
-        .expect_err("关闭后 put 必须失败");
-    assert!(
-        matches!(error, OssError::Unsupported(_)),
-        "应 Unsupported: {error}"
-    );
+    let error =
+        client.put_object(&key, Bytes::from_static(b"x")).await.expect_err("关闭后 put 必须失败");
+    assert!(matches!(error, OssError::Unsupported(_)), "应 Unsupported: {error}");
     let error = client.ping().await.expect_err("关闭后 ping 必须失败");
-    assert!(
-        matches!(error, OssError::Unsupported(_)),
-        "应 Unsupported: {error}"
-    );
-    assert!(
-        client.health_check().await.is_err(),
-        "关闭后 health_check 必须返回 Err"
-    );
+    assert!(matches!(error, OssError::Unsupported(_)), "应 Unsupported: {error}");
+    assert!(client.health_check().await.is_err(), "关闭后 health_check 必须返回 Err");
 
     let pool = OssPool::new(config).expect("pool 必须可构造");
     pool.close();
     pool.close();
     assert!(pool.stats().closed, "pool close 幂等且必须置位");
-    let error = pool
-        .put_object(&key, Bytes::from_static(b"x"))
-        .await
-        .expect_err("关闭池后 put 必须失败");
-    assert!(
-        matches!(error, OssError::Unsupported(_)),
-        "应 Unsupported: {error}"
-    );
-    assert!(
-        pool.get_object(&key).await.is_err(),
-        "关闭池后 get 必须失败"
-    );
-    assert!(
-        pool.delete_object(&key).await.is_err(),
-        "关闭池后 delete 必须失败"
-    );
+    let error =
+        pool.put_object(&key, Bytes::from_static(b"x")).await.expect_err("关闭池后 put 必须失败");
+    assert!(matches!(error, OssError::Unsupported(_)), "应 Unsupported: {error}");
+    assert!(pool.get_object(&key).await.is_err(), "关闭池后 get 必须失败");
+    assert!(pool.delete_object(&key).await.is_err(), "关闭池后 delete 必须失败");
     assert!(pool.head(&key).await.is_err(), "关闭池后 head 必须失败");
     let stats = pool.stats();
-    assert_eq!(
-        stats.cancelled, 4,
-        "四次数据面尝试都应计入 cancelled: {stats:?}"
-    );
+    assert_eq!(stats.cancelled, 4, "四次数据面尝试都应计入 cancelled: {stats:?}");
     assert_eq!(stats.puts_err, 1, "put 失败必须计数: {stats:?}");
     assert_eq!(stats.gets_err, 1, "get 失败必须计数: {stats:?}");
     assert_eq!(stats.deletes_err, 1, "delete 失败必须计数: {stats:?}");

@@ -125,10 +125,7 @@ mod public_api_surface {
     #[test]
     fn exports_are_named_and_usable() {
         assert_eq!(ENV_ENDPOINT, "FOUNDATIONX_OBJECTX_OSS_ENDPOINT");
-        assert_eq!(
-            ENV_ACCESS_KEY_SECRET,
-            "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_SECRET"
-        );
+        assert_eq!(ENV_ACCESS_KEY_SECRET, "FOUNDATIONX_OBJECTX_OSS_ACCESS_KEY_SECRET");
         assert_eq!(HARD_MAX_IN_FLIGHT, 1_024);
 
         let config: OssConfig = OssConfig::builder()
@@ -144,10 +141,8 @@ mod public_api_surface {
         let resource = canonicalized_resource("b", "/k");
         let signature = sign_v1("sec", "GET", "", "", "date", "", &resource);
         assert!(authorization_header("id", &signature).starts_with("OSS id:"));
-        assert!(
-            canonicalized_resource_with_subresources("b", "k", &[("uploads", None)])
-                .ends_with("?uploads")
-        );
+        assert!(canonicalized_resource_with_subresources("b", "k", &[("uploads", None)])
+            .ends_with("?uploads"));
         assert_eq!(split_parts(b"abc", 2).len(), 2);
 
         let options = PresignOptions::default();
@@ -185,12 +180,8 @@ mod public_api_surface {
         let _ = MAX_DELETE_OBJECTS;
         let _ = ORPHAN_AUDIT_CAPACITY;
         let _ = MAX_RETRY_ATTEMPTS;
-        let _ = (
-            ENV_STS_ENDPOINT,
-            ENV_STS_ROLE_ARN,
-            ENV_STS_SESSION_NAME,
-            ENV_STS_DURATION_SECONDS,
-        );
+        let _ =
+            (ENV_STS_ENDPOINT, ENV_STS_ROLE_ARN, ENV_STS_SESSION_NAME, ENV_STS_DURATION_SECONDS);
         let _: Option<BatchItem<PutObjectOutput>> = None;
         let _: Option<DeleteError> = None;
         let _: Option<DeleteObjectsResult> = None;

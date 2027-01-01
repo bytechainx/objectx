@@ -83,10 +83,7 @@ impl S3Error {
 /// `InternalError` = `500`、`SlowDown` / `ServiceUnavailable` = `503`），
 /// 因此不能只按状态码判定可重试性。
 fn is_transient_s3_code(code: Option<&str>) -> bool {
-    matches!(
-        code,
-        Some("SlowDown" | "RequestTimeout" | "InternalError" | "ServiceUnavailable")
-    )
+    matches!(code, Some("SlowDown" | "RequestTimeout" | "InternalError" | "ServiceUnavailable"))
 }
 
 /// crate 专用 `Result` 别名。
@@ -97,11 +94,7 @@ mod tests {
     use super::*;
 
     fn backend(status: u16, code: Option<&str>) -> S3Error {
-        S3Error::Backend {
-            status,
-            code: code.map(str::to_owned),
-            message: "m".to_owned(),
-        }
+        S3Error::Backend { status, code: code.map(str::to_owned), message: "m".to_owned() }
     }
 
     #[test]

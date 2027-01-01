@@ -52,25 +52,16 @@ const LIST_XML: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 fn parses_list_objects_v2_with_encoded_keys() {
     let parsed = parse_list_objects_v2(LIST_XML).expect("固定 XML 必须解析成功");
     assert!(parsed.is_truncated);
-    assert_eq!(
-        parsed.next_continuation_token.as_deref(),
-        Some("1ueGcxLPRx1Tr%2F4a")
-    );
+    assert_eq!(parsed.next_continuation_token.as_deref(), Some("1ueGcxLPRx1Tr%2F4a"));
     assert_eq!(parsed.keys.len(), 2);
-    assert_eq!(
-        parsed.keys[0].key, "photos/2024 trip.jpg",
-        "URL 编码键必须被解码"
-    );
+    assert_eq!(parsed.keys[0].key, "photos/2024 trip.jpg", "URL 编码键必须被解码");
     assert_eq!(parsed.keys[0].size, 1024);
     assert_eq!(
         parsed.keys[0].etag.as_deref(),
         Some("d41d8cd98f00b204e9800998ecf8427e"),
         "ETag 引号必须被去掉"
     );
-    assert_eq!(
-        parsed.keys[0].last_modified.as_deref(),
-        Some("2024-05-01T12:34:56.000Z")
-    );
+    assert_eq!(parsed.keys[0].last_modified.as_deref(), Some("2024-05-01T12:34:56.000Z"));
     assert_eq!(parsed.keys[1].key, "notes.txt");
     assert_eq!(parsed.keys[1].size, 0);
     assert_eq!(parsed.common_prefixes, vec!["logs/", "archive/"]);
@@ -78,12 +69,7 @@ fn parses_list_objects_v2_with_encoded_keys() {
 
 #[test]
 fn list_objects_parsing_is_fail_closed() {
-    for xml in [
-        "<Error><Code>x</Code></Error>",
-        "<ListBucketResult><Contents>",
-        "not xml",
-        "",
-    ] {
+    for xml in ["<Error><Code>x</Code></Error>", "<ListBucketResult><Contents>", "not xml", ""] {
         let error = parse_list_objects_v2(xml).expect_err("非法文档必须拒绝");
         assert!(matches!(error, S3Error::Serialization(_)), "{error:?}");
         assert!(!error.is_retryable());
@@ -92,20 +78,11 @@ fn list_objects_parsing_is_fail_closed() {
 
 #[test]
 fn builds_and_parses_delete_objects_documents() {
-    let keys = [
-        ObjectKey::new("a&b").expect("合法"),
-        ObjectKey::new("dir/<x>.txt").expect("合法"),
-    ];
+    let keys = [ObjectKey::new("a&b").expect("合法"), ObjectKey::new("dir/<x>.txt").expect("合法")];
     let body = build_delete_objects_body(&keys);
     assert!(body.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
-    assert!(
-        body.contains("<Object><Key>a&amp;b</Key></Object>"),
-        "{body}"
-    );
-    assert!(
-        body.contains("<Object><Key>dir/&lt;x&gt;.txt</Key></Object>"),
-        "{body}"
-    );
+    assert!(body.contains("<Object><Key>a&amp;b</Key></Object>"), "{body}");
+    assert!(body.contains("<Object><Key>dir/&lt;x&gt;.txt</Key></Object>"), "{body}");
     assert!(body.ends_with("</Delete>"));
 
     let xml = r#"<DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
@@ -158,21 +135,12 @@ fn retryable_classification_covers_documented_branches() {
     assert!(is_s3_retryable(&S3Error::Io(std::io::Error::other("x"))));
     for status in [408, 429, 500, 502, 503, 504] {
         assert!(
-            is_s3_retryable(&S3Error::Backend {
-                status,
-                code: None,
-                message: "x".into()
-            }),
+            is_s3_retryable(&S3Error::Backend { status, code: None, message: "x".into() }),
             "HTTP {status} 应可重试"
         );
     }
     // 错误码优先于状态码：瞬时错误码挂在任意状态码上都可重试。
-    for code in [
-        "SlowDown",
-        "RequestTimeout",
-        "InternalError",
-        "ServiceUnavailable",
-    ] {
+    for code in ["SlowDown", "RequestTimeout", "InternalError", "ServiceUnavailable"] {
         assert!(is_s3_retryable(&S3Error::Backend {
             status: 300,
             code: Some(code.into()),
@@ -190,11 +158,7 @@ fn retryable_classification_covers_documented_branches() {
     // 无瞬时错误码时按状态码判定：其余 4xx 一律不可重试。
     for status in [400, 401, 403, 404, 405, 409, 412, 416] {
         assert!(
-            !is_s3_retryable(&S3Error::Backend {
-                status,
-                code: None,
-                message: "x".into()
-            }),
+            !is_s3_retryable(&S3Error::Backend { status, code: None, message: "x".into() }),
             "HTTP {status} 不应可重试"
         );
     }
@@ -244,9 +208,7 @@ fn request_timeout_on_http_400_is_retryable() {
 
 #[test]
 fn backoff_sequence_is_bounded_and_monotonic() {
-    let config = RetryConfig::new(10, 100)
-        .with_max_delay_ms(1_000)
-        .with_jitter_ratio(0.0);
+    let config = RetryConfig::new(10, 100).with_max_delay_ms(1_000).with_jitter_ratio(0.0);
     assert!(config.validate().is_ok());
 
     let delays: Vec<u64> = (1..=10)
@@ -270,17 +232,13 @@ fn backoff_sequence_is_bounded_and_monotonic() {
 #[test]
 fn retry_config_validation_rejects_unsafe_values() {
     for max_attempts in [0, MAX_RETRY_ATTEMPTS + 1] {
-        let error = RetryConfig::new(max_attempts, 10)
-            .validate()
-            .expect_err("尝试次数越界必须拒绝");
+        let error =
+            RetryConfig::new(max_attempts, 10).validate().expect_err("尝试次数越界必须拒绝");
         assert!(matches!(error, S3Error::Config(_)));
     }
     assert!(RetryConfig::new(1, 10).validate().is_ok());
     assert!(RetryConfig::new(MAX_RETRY_ATTEMPTS, 10).validate().is_ok());
-    assert!(RetryConfig::new(3, 5_000)
-        .with_max_delay_ms(100)
-        .validate()
-        .is_err());
+    assert!(RetryConfig::new(3, 5_000).with_max_delay_ms(100).validate().is_err());
     assert_eq!(default_retry_config().max_attempts, 3);
 }
 
@@ -333,9 +291,7 @@ async fn with_retry_retries_transient_and_stops_on_permanent() {
 #[tokio::test]
 async fn with_retry_deadline_bounds_the_whole_operation() {
     let attempts = AtomicU32::new(0);
-    let config = RetryConfig::new(5, 1_000)
-        .with_max_delay_ms(1_000)
-        .with_jitter_ratio(0.0);
+    let config = RetryConfig::new(5, 1_000).with_max_delay_ms(1_000).with_jitter_ratio(0.0);
     let error = with_retry_deadline(&config, "slow", Duration::from_millis(30), || {
         attempts.fetch_add(1, Ordering::SeqCst);
         async {
@@ -348,11 +304,10 @@ async fn with_retry_deadline_bounds_the_whole_operation() {
     assert!(matches!(error, S3Error::Timeout(_)));
     assert_eq!(attempts.load(Ordering::SeqCst), 1);
 
-    let zero = with_retry_deadline(&config, "op", Duration::ZERO, || async {
-        Ok::<_, S3Error>(())
-    })
-    .await
-    .expect_err("零 deadline 必须拒绝");
+    let zero =
+        with_retry_deadline(&config, "op", Duration::ZERO, || async { Ok::<_, S3Error>(()) })
+            .await
+            .expect_err("零 deadline 必须拒绝");
     assert!(matches!(zero, S3Error::Config(_)));
 
     let value = with_retry_deadline(&config, "fast", Duration::from_secs(1), || async {

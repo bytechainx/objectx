@@ -147,11 +147,7 @@ pub fn canonical_query_string(query: &[(&str, &str)]) -> String {
         .map(|(key, value)| (percent_encode(key, true), percent_encode(value, true)))
         .collect();
     pairs.sort();
-    pairs
-        .into_iter()
-        .map(|(key, value)| format!("{key}={value}"))
-        .collect::<Vec<_>>()
-        .join("&")
+    pairs.into_iter().map(|(key, value)| format!("{key}={value}")).collect::<Vec<_>>().join("&")
 }
 
 /// 折叠头值中的连续空白（含首尾）。
@@ -222,10 +218,7 @@ pub fn canonical_request(
         "{}\n{canonical_uri}\n{query}\n{headers_block}\n{signed_headers}\n{payload_hash}",
         method.trim().to_ascii_uppercase()
     );
-    CanonicalRequest {
-        canonical_request,
-        signed_headers,
-    }
+    CanonicalRequest { canonical_request, signed_headers }
 }
 
 /// 构造凭据范围：`{date}/{region}/{service}/aws4_request`。
@@ -337,12 +330,7 @@ pub fn sign_request(request: &SignRequest<'_>) -> Signature {
         request.payload_hash,
     );
     let string_to_sign = string_to_sign(request.amz_date, &scope, &canonical.canonical_request);
-    let signing_key = signing_key(
-        request.secret_access_key,
-        date,
-        request.region,
-        request.service,
-    );
+    let signing_key = signing_key(request.secret_access_key, date, request.region, request.service);
     let signature = hex::encode(hmac_sha256(&signing_key, string_to_sign.as_bytes()));
     let authorization = authorization_header(
         request.access_key_id,
@@ -496,18 +484,9 @@ mod tests {
     fn signing_key_is_deterministic_and_32_bytes() {
         let key = signing_key(SECRET_KEY, "20150830", "us-east-1", "service");
         assert_eq!(key.len(), 32);
-        assert_eq!(
-            key,
-            signing_key(SECRET_KEY, "20150830", "us-east-1", "service")
-        );
-        assert_ne!(
-            key,
-            signing_key(SECRET_KEY, "20150831", "us-east-1", "service")
-        );
-        assert_ne!(
-            key,
-            signing_key(SECRET_KEY, "20150830", "us-west-2", "service")
-        );
+        assert_eq!(key, signing_key(SECRET_KEY, "20150830", "us-east-1", "service"));
+        assert_ne!(key, signing_key(SECRET_KEY, "20150831", "us-east-1", "service"));
+        assert_ne!(key, signing_key(SECRET_KEY, "20150830", "us-west-2", "service"));
     }
 
     /// AWS 官方 `get-vanilla`：`GET / HTTP/1.1` + `Host` + `X-Amz-Date`。
@@ -633,14 +612,7 @@ mod tests {
             signature.signature,
             "f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"
         );
-        assert_eq!(
-            signature
-                .authorization
-                .chars()
-                .filter(|c| *c == ',')
-                .count(),
-            2
-        );
+        assert_eq!(signature.authorization.chars().filter(|c| *c == ',').count(), 2);
         assert!(signature.authorization.ends_with(
             "Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"
         ));
@@ -686,9 +658,7 @@ mod tests {
             "98ad721746da40c64f1a55b78f14c238d841ea1380cd77a1b5971af0ece108bd"
         );
         // 规范化 URI 保持调用方传入的编码形式。
-        assert!(signature
-            .canonical_request
-            .starts_with("PUT\n/test%24file.text\n\n"));
+        assert!(signature.canonical_request.starts_with("PUT\n/test%24file.text\n\n"));
     }
 
     #[test]
@@ -746,10 +716,7 @@ mod tests {
     fn canonical_uri_for_key_encodes_bytes_but_keeps_slashes() {
         let key = ObjectKey::new("dir/sub file$1.txt").expect("合法键");
         assert_eq!(canonical_uri_for_key(&key), "/dir/sub%20file%241.txt");
-        assert_eq!(
-            canonical_uri_for_key(&ObjectKey::new("键").expect("合法键")),
-            "/%E9%94%AE"
-        );
+        assert_eq!(canonical_uri_for_key(&ObjectKey::new("键").expect("合法键")), "/%E9%94%AE");
     }
 
     #[test]
@@ -761,10 +728,7 @@ mod tests {
         let string_to_sign = string_to_sign(AMZ_DATE, "scope", "canonical");
         assert_eq!(
             string_to_sign,
-            format!(
-                "AWS4-HMAC-SHA256\n{AMZ_DATE}\nscope\n{}",
-                sha256_hex(b"canonical")
-            )
+            format!("AWS4-HMAC-SHA256\n{AMZ_DATE}\nscope\n{}", sha256_hex(b"canonical"))
         );
     }
 

@@ -31,11 +31,7 @@ fn register_loopback(name: &str) {
     let Ok(existing) = std::fs::read_to_string("/etc/hosts") else {
         return;
     };
-    if existing
-        .lines()
-        .flat_map(|line| line.split_whitespace())
-        .any(|token| token == name)
-    {
+    if existing.lines().flat_map(|line| line.split_whitespace()).any(|token| token == name) {
         return;
     }
     if let Ok(mut file) = std::fs::OpenOptions::new().append(true).open("/etc/hosts") {
@@ -79,26 +75,12 @@ fn sign_v1_matches_fixed_vectors() {
         ),
         PUT_OBJECT_SIGNATURE
     );
+    assert_eq!(sign_v1("sec", "POST", "", "", "date", "", "/bucket/k?uploads"), INITIATE_SIGNATURE);
     assert_eq!(
-        sign_v1("sec", "POST", "", "", "date", "", "/bucket/k?uploads"),
-        INITIATE_SIGNATURE
-    );
-    assert_eq!(
-        sign_v1(
-            "sec",
-            "GET",
-            "",
-            "",
-            "Fri, 01 Jan 2100 00:00:00 GMT",
-            "",
-            "/bucket/"
-        ),
+        sign_v1("sec", "GET", "", "", "Fri, 01 Jan 2100 00:00:00 GMT", "", "/bucket/"),
         BUCKET_ROOT_SIGNATURE
     );
-    assert_eq!(
-        sign_v1("sk", "GET", "", "", "1893456000", "", "/bucket/key"),
-        PRESIGN_SIGNATURE
-    );
+    assert_eq!(sign_v1("sk", "GET", "", "", "1893456000", "", "/bucket/key"), PRESIGN_SIGNATURE);
     assert_eq!(
         sign_v1(
             "sk-test",
@@ -117,53 +99,18 @@ fn sign_v1_matches_fixed_vectors() {
 fn sign_v1_is_deterministic_and_sensitivity_checked() {
     let baseline = sign_v1("secret", "GET", "", "", "date", "", "/bucket/key");
     // 同一输入必须稳定
-    assert_eq!(
-        baseline,
-        sign_v1("secret", "GET", "", "", "date", "", "/bucket/key")
-    );
+    assert_eq!(baseline, sign_v1("secret", "GET", "", "", "date", "", "/bucket/key"));
     // 任一签名输入变化都必须改变摘要
-    assert_ne!(
-        baseline,
-        sign_v1("secret!", "GET", "", "", "date", "", "/bucket/key")
-    );
-    assert_ne!(
-        baseline,
-        sign_v1("secret", "PUT", "", "", "date", "", "/bucket/key")
-    );
-    assert_ne!(
-        baseline,
-        sign_v1("secret", "GET", "", "", "date!", "", "/bucket/key")
-    );
-    assert_ne!(
-        baseline,
-        sign_v1("secret", "GET", "", "", "date", "", "/bucket/KEY")
-    );
-    assert_ne!(
-        baseline,
-        sign_v1("secret", "GET", "md5", "", "date", "", "/bucket/key")
-    );
-    assert_ne!(
-        baseline,
-        sign_v1("secret", "GET", "", "text/plain", "date", "", "/bucket/key")
-    );
-    assert_ne!(
-        baseline,
-        sign_v1(
-            "secret",
-            "GET",
-            "",
-            "",
-            "date",
-            "x-oss-a:1\n",
-            "/bucket/key"
-        )
-    );
+    assert_ne!(baseline, sign_v1("secret!", "GET", "", "", "date", "", "/bucket/key"));
+    assert_ne!(baseline, sign_v1("secret", "PUT", "", "", "date", "", "/bucket/key"));
+    assert_ne!(baseline, sign_v1("secret", "GET", "", "", "date!", "", "/bucket/key"));
+    assert_ne!(baseline, sign_v1("secret", "GET", "", "", "date", "", "/bucket/KEY"));
+    assert_ne!(baseline, sign_v1("secret", "GET", "md5", "", "date", "", "/bucket/key"));
+    assert_ne!(baseline, sign_v1("secret", "GET", "", "text/plain", "date", "", "/bucket/key"));
+    assert_ne!(baseline, sign_v1("secret", "GET", "", "", "date", "x-oss-a:1\n", "/bucket/key"));
 
     // Authorization 头格式固定
-    assert_eq!(
-        authorization_header("AKID", &baseline),
-        format!("OSS AKID:{baseline}")
-    );
+    assert_eq!(authorization_header("AKID", &baseline), format!("OSS AKID:{baseline}"));
 }
 
 #[test]
@@ -197,10 +144,7 @@ fn canonicalized_resource_normalizes_and_sorts_subresources() {
         "/b/?continuation-token=tok"
     );
     // 空子资源集合退化为无 query 形态
-    assert_eq!(
-        canonicalized_resource_with_subresources("b", "k", &[]),
-        "/b/k"
-    );
+    assert_eq!(canonicalized_resource_with_subresources("b", "k", &[]), "/b/k");
 }
 
 #[test]
@@ -229,26 +173,11 @@ fn split_parts_covers_boundaries() {
 
 #[test]
 fn object_key_rejects_unsafe_inputs() {
-    assert_eq!(
-        ObjectKey::new("dir/object.txt").expect("ok").as_str(),
-        "dir/object.txt"
-    );
-    assert_eq!(
-        ObjectKey::new("  dir/object.txt  ").expect("trim").as_str(),
-        "dir/object.txt"
-    );
+    assert_eq!(ObjectKey::new("dir/object.txt").expect("ok").as_str(), "dir/object.txt");
+    assert_eq!(ObjectKey::new("  dir/object.txt  ").expect("trim").as_str(), "dir/object.txt");
 
     // 前导斜杠、`..`、超长、空、控制字符全部拒绝
-    for key in [
-        "/leading",
-        "..",
-        "../escape",
-        "a/../b",
-        "",
-        "   ",
-        "a\0b",
-        "a\nb",
-    ] {
+    for key in ["/leading", "..", "../escape", "a/../b", "", "   ", "a\0b", "a\nb"] {
         let error = ObjectKey::new(key).expect_err("必须拒绝");
         assert!(matches!(error, OssError::Config(_)), "{key}");
         assert!(!error.is_retryable());
@@ -260,31 +189,19 @@ fn object_key_rejects_unsafe_inputs() {
 
 #[test]
 fn retry_predicate_matches_error_classification() {
-    assert!(is_oss_retryable(&OssError::Connection(
-        "oss GET network: reset".into()
-    )));
-    assert!(is_oss_retryable(&OssError::Connection(
-        "oss GET server status=503".into()
-    )));
+    assert!(is_oss_retryable(&OssError::Connection("oss GET network: reset".into())));
+    assert!(is_oss_retryable(&OssError::Connection("oss GET server status=503".into())));
     // 鉴权降级永不重试
-    assert!(!is_oss_retryable(&OssError::Connection(
-        "oss GET auth/forbidden status=403".into()
-    )));
-    assert!(!is_oss_retryable(&OssError::Connection(
-        "HTTP 401 unauthorized".into()
-    )));
-    assert!(!is_oss_retryable(&OssError::Connection(
-        "403 Forbidden".into()
-    )));
+    assert!(!is_oss_retryable(&OssError::Connection("oss GET auth/forbidden status=403".into())));
+    assert!(!is_oss_retryable(&OssError::Connection("HTTP 401 unauthorized".into())));
+    assert!(!is_oss_retryable(&OssError::Connection("403 Forbidden".into())));
     // 永久错误与本地拒绝
     assert!(!is_oss_retryable(&OssError::Config("bad key".into())));
     assert!(!is_oss_retryable(&OssError::Backend("HTTP 404".into())));
     assert!(!is_oss_retryable(&OssError::Serialization("xml".into())));
     assert!(!is_oss_retryable(&OssError::Timeout("slow".into())));
     assert!(!is_oss_retryable(&OssError::Unsupported("closed".into())));
-    assert!(!is_oss_retryable(&OssError::Io(std::io::Error::other(
-        "disk"
-    ))));
+    assert!(!is_oss_retryable(&OssError::Io(std::io::Error::other("disk"))));
 }
 
 #[tokio::test]
@@ -297,11 +214,7 @@ async fn retry_config_bounds_and_backoff() {
     assert_eq!(exponential.delay_for(1), Duration::from_millis(100));
     assert_eq!(exponential.delay_for(2), Duration::from_millis(200));
     assert_eq!(exponential.delay_for(3), Duration::from_millis(400));
-    assert_eq!(
-        exponential.delay_for(9),
-        Duration::from_millis(400),
-        "退避必须封顶"
-    );
+    assert_eq!(exponential.delay_for(9), Duration::from_millis(400), "退避必须封顶");
 
     // 永久错误不消耗重试预算
     let mut attempts = 0u32;
@@ -369,9 +282,7 @@ fn header_value(request_head: &str, name: &str) -> Option<String> {
 #[tokio::test]
 async fn put_object_signs_the_real_http_request() {
     ensure_bucket_localhost_resolves();
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .expect("绑定 loopback");
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("绑定 loopback");
     let address = listener.local_addr().expect("本地地址");
     let config = OssConfig::builder()
         .endpoint(format!("http://localhost:{}", address.port()))
@@ -392,17 +303,10 @@ async fn put_object_signs_the_real_http_request() {
     });
 
     let client = OssClient::new(config).expect("客户端");
-    client
-        .put_object("dir/object.txt", Bytes::from_static(b"payload"))
-        .await
-        .expect("PUT");
+    client.put_object("dir/object.txt", Bytes::from_static(b"payload")).await.expect("PUT");
     let request = server.await.expect("server task");
 
-    let head = request
-        .split("\r\n\r\n")
-        .next()
-        .unwrap_or_default()
-        .to_string();
+    let head = request.split("\r\n\r\n").next().unwrap_or_default().to_string();
     assert!(head.starts_with("PUT /dir/object.txt HTTP/1.1"), "{head}");
 
     let date = header_value(&head, "date").expect("Date 头");
@@ -421,10 +325,7 @@ async fn put_object_signs_the_real_http_request() {
         Some(expected_authorization.as_str())
     );
 
-    assert_eq!(
-        header_value(&head, "content-type").as_deref(),
-        Some("application/octet-stream")
-    );
+    assert_eq!(header_value(&head, "content-type").as_deref(), Some("application/octet-stream"));
     assert!(
         header_value(&head, "host").is_some_and(|host| host.starts_with("bucket.localhost")),
         "{head}"

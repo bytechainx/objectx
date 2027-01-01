@@ -78,10 +78,7 @@ impl OssPool {
         let resource = sign::canonicalized_resource_with_subresources(
             &self.inner.config.bucket,
             key,
-            &[
-                ("partNumber", Some(part_number_text.as_str())),
-                ("uploadId", Some(upload_id)),
-            ],
+            &[("partNumber", Some(part_number_text.as_str())), ("uploadId", Some(upload_id))],
         );
         let headers = signed_headers(
             &credentials.access_key_id,
@@ -113,12 +110,7 @@ impl OssPool {
                 "UploadPart error body",
             )
             .await?;
-            return Err(status_error(
-                "UploadPart",
-                key,
-                status,
-                &String::from_utf8_lossy(&body),
-            ));
+            return Err(status_error("UploadPart", key, status, &String::from_utf8_lossy(&body)));
         }
         response
             .headers()
@@ -174,12 +166,7 @@ impl OssPool {
             "CompleteMultipart error body",
         )
         .await?;
-        Err(status_error(
-            "CompleteMultipart",
-            key,
-            status,
-            &String::from_utf8_lossy(&body),
-        ))
+        Err(status_error("CompleteMultipart", key, status, &String::from_utf8_lossy(&body)))
     }
 
     pub(super) async fn abort_mp_once(&self, key: &str, upload_id: &str) -> OssResult<()> {
@@ -222,11 +209,6 @@ impl OssPool {
             "AbortMultipart error body",
         )
         .await?;
-        Err(status_error(
-            "AbortMultipart",
-            key,
-            status,
-            &String::from_utf8_lossy(&body),
-        ))
+        Err(status_error("AbortMultipart", key, status, &String::from_utf8_lossy(&body)))
     }
 }
